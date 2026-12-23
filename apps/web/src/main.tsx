@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+/// <reference types="vite/client" />
+import { useCallback, useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -24,14 +25,20 @@ import {
   Radius,
 } from 'lucide-react'
 import { Scene, views, type CameraRequest, type View, type Layers } from './Scene'
-import { angle, sample, joints, type Joint, duration, fps, phases, phaseAt } from './motion'
+import {
+  angle,
+  sample,
+  joints,
+  type Joint,
+  duration as sampleDuration,
+  fps,
+  phases,
+  phaseAt,
+} from './motion'
+import { limited, loadClips, type Recording } from './recording'
 import './style.css'
 
-const clamp = (n: number) => Math.max(0, Math.min(duration, n))
 const format = (n: number) => '0:' + n.toFixed(2).padStart(5, '0')
-const curves = joints.map((joint) =>
-  Array.from({ length: 121 }, (_, i) => angle(sample((i / 120) * duration), joint)),
-)
 const options = [
   ['barbell', 'Barbell', Dumbbell],
   ['path', 'Bar path', Route],
@@ -48,10 +55,17 @@ const shortcuts = [
   ['Scroll', 'Zoom'],
 ]
 
-function Spark({ index, time, active }: { index: number; time: number; active: boolean }) {
-  const values = curves[index]
+function Spark({
+  values,
+  progress,
+  active,
+}: {
+  values: number[]
+  progress: number
+  active: boolean
+}) {
   const y = (a: number) => 31 - (a / 180) * 26
-  const x = (time / duration) * 120
+  const x = progress * 120
   const color = active ? '#c1fa60' : '#a6afb8'
   return (
     <svg width="105" height="34" viewBox="-3 0 126 34" aria-hidden>
@@ -69,13 +83,85 @@ function Spark({ index, time, active }: { index: number; time: number; active: b
 }
 
 function App() {
-  const [time, setTime] = useState(2.53)
+  const [clips, setClips] = useState<Recording[]>([])
+  const [selected, setSelected] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    loadClips()
+      .then((list) => {
+        setClips(list)
+        if (list.length) setSelected(list.reduce((a, b) => (a.missing <= b.missing ? a : b)).name)
+      })
+      .catch(() => setFailed(true))
+  }, [])
+  return (
+    <Player
+      key={selected}
+      clip={clips.find((c) => c.name === selected)}
+      {...{ clips, setSelected, failed }}
+    />
+  )
+}
+
+function Player({
+  clip,
+  clips,
+  setSelected,
+  failed,
+}: {
+  clip?: Recording
+  clips: Recording[]
+  setSelected: (name: string) => void
+  failed: boolean
+}) {
+  const duration = clip?.duration ?? sampleDuration
+  const at = clip?.at ?? sample
+  const clamp = (n: number) => Math.max(0, Math.min(duration, n))
+  const [time, setTime] = useState(clip ? duration * 0.43 : 2.53)
+  const [side, setSide] = useState(clip?.side ?? 1)
+  const [source, setSource] = useState(true)
+  const frame = clip?.frames[clip.nearest(time)]
+  const curves = useMemo(
+    () =>
+      joints.map((joint) =>
+        Array.from({ length: 121 }, (_, i) => angle(at((i / 120) * duration), joint, side)),
+      ),
+    [at, duration, side],
+  )
+  const images = useMemo(
+    () =>
+      clip?.frames.map((f) => {
+        const img = new Image()
+        img.src = f.src
+        return img
+      }),
+    [clip],
+  )
+  const sourceCanvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = sourceCanvas.current
+    if (!canvas || !clip || !images || !frame) return
+    const img = images[clip.nearest(frame.time)]
+    const paint = () => {
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      canvas.getContext('2d')?.drawImage(img, 0, 0)
+    }
+    if (img.complete && img.naturalWidth) paint()
+    else {
+      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+      img.addEventListener('load', paint)
+    }
+    return () => img.removeEventListener('load', paint)
+  }, [frame, clip, images, source])
+
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [loop, setLoop] = useState(true)
   const [joint, setJoint] = useState<Joint>('Knee')
   const [layers, setLayers] = useState<Layers>({
-    barbell: true,
+    barbell: !clip,
     path: false,
     bones: false,
     guides: true,
@@ -84,7 +170,7 @@ function App() {
   const [focus, setFocus] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const clock = useRef(time)
-  const pose = sample(time)
+  const pose = frame?.pose ?? sample(time)
   const phase = phaseAt(time)
   const rotate = useCallback(() => setCustom(true), [])
   const [custom, setCustom] = useState(false)
@@ -98,6 +184,11 @@ function App() {
     seek(t)
   }
   function step(frames: number) {
+    if (clip) {
+      const i = Math.max(0, Math.min(clip.frames.length - 1, clip.nearest(clock.current) + frames))
+      pauseAt(clip.frames[i].time)
+      return
+    }
     pauseAt((Math.round(clock.current * fps) + frames) / fps)
   }
   function toggle() {
@@ -182,6 +273,22 @@ function App() {
           Liftlab
         </div>
         <span className="divider" /> <span className="section">Motion analysis</span>
+        {clips.length > 0 && (
+          <select
+            className="clipSelect"
+            aria-label="Motion source"
+            value={clip?.name ?? ''}
+            onChange={(e) => setSelected(e.target.value)}
+          >
+            <option value="">Sample motion</option>
+            {clips.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name} · 3D estimate
+              </option>
+            ))}
+          </select>
+        )}
+        {failed && <span role="alert">Could not load local clips</span>}
         <button className="keys" onClick={() => dialog.current?.showModal()}>
           <Keyboard size={17} /> Shortcuts
         </button>
@@ -189,14 +296,20 @@ function App() {
       <main className={focus ? 'focus' : ''}>
         <div className="workspace">
           <section className="stage panel" aria-label="3D snatch viewer">
+            {frame && source && (
+              <div className="reference">
+                <canvas ref={sourceCanvas} aria-label="Source footage" />
+                <span>Source · Frame {frame.index}</span>
+              </div>
+            )}
             <div className="canvas">
-              <Scene {...{ pose, layers, joint, request }} onRotate={rotate} />
+              <Scene {...{ pose, layers, joint, request, side }} onRotate={rotate} />
             </div>
             <div className="stageHead">
               <div>
                 <h1>Snatch</h1>
                 <span className="sample">
-                  <Box size={14} /> Sample motion
+                  <Box size={14} /> {clip ? 'Estimated 3D · ' + clip.name : 'Sample motion'}
                 </span>
               </div>
               <div className="views">
@@ -213,8 +326,21 @@ function App() {
               </div>
             </div>
             <div className="phaseTag">
-              <i />
-              {phases[phase].name}
+              {frame ? (
+                <>
+                  <i className={limited(frame.visibility, joint, side) ? 'warn' : ''} />
+                  {!frame.visibility
+                    ? 'Gap filled'
+                    : limited(frame.visibility, joint, side)
+                      ? joint + ' · Limited visibility'
+                      : 'Pose detected'}
+                </>
+              ) : (
+                <>
+                  <i />
+                  {phases[phase].name}
+                </>
+              )}
             </div>
             <div className="tools">
               <button title="Zoom in" onClick={() => setRequest({ ...request, action: 'in' })}>
@@ -243,6 +369,11 @@ function App() {
               {joints.map((name, i) => (
                 <button
                   key={name}
+                  title={
+                    frame && limited(frame.visibility, name, side)
+                      ? 'Estimated from low-visibility or missing landmarks'
+                      : undefined
+                  }
                   aria-pressed={layers.guides && joint === name}
                   onClick={() => {
                     setJoint(name)
@@ -251,9 +382,16 @@ function App() {
                 >
                   <span>
                     {name}
-                    <strong>{Math.round(angle(pose, name))}°</strong>
+                    <strong>
+                      {frame && limited(frame.visibility, name, side) ? '≈' : ''}
+                      {Math.round(angle(pose, name, side))}°
+                    </strong>
                   </span>
-                  <Spark index={i} time={time} active={layers.guides && joint === name} />
+                  <Spark
+                    values={curves[i]}
+                    progress={time / duration}
+                    active={layers.guides && joint === name}
+                  />
                 </button>
               ))}
             </section>
@@ -262,18 +400,37 @@ function App() {
                 <LayersIcon />
                 Display
               </h2>
-              {options.map(([id, label, Icon]) => (
-                <button
-                  key={id}
-                  role="switch"
-                  aria-checked={layers[id]}
-                  onClick={() => setLayers({ ...layers, [id]: !layers[id] })}
-                >
-                  <Icon />
-                  {label}
-                  <span className="switch" />
-                </button>
-              ))}
+              {clip && (
+                <>
+                  <button role="switch" aria-checked={source} onClick={() => setSource(!source)}>
+                    <Box />
+                    Source frames
+                    <span className="switch" />
+                  </button>
+                  <div className="sideSelect">
+                    Angles{' '}
+                    {['Right', 'Left'].map((label, i) => (
+                      <button key={label} aria-pressed={side === i} onClick={() => setSide(i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {options
+                .filter(([id]) => !clip || (id !== 'barbell' && id !== 'path'))
+                .map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    role="switch"
+                    aria-checked={layers[id]}
+                    onClick={() => setLayers({ ...layers, [id]: !layers[id] })}
+                  >
+                    <Icon />
+                    {label}
+                    <span className="switch" />
+                  </button>
+                ))}
             </section>
           </aside>
         </div>
@@ -301,7 +458,10 @@ function App() {
                 <select
                   aria-label="Playback speed"
                   value={speed}
-                  onChange={(e) => setSpeed(+e.target.value)}
+                  onChange={(e) => {
+                    setSpeed(+e.target.value)
+                    e.target.blur()
+                  }}
                 >
                   {[0.25, 0.5, 0.75, 1, 1.5, 2].map((s) => (
                     <option key={s} value={s}>
@@ -315,18 +475,47 @@ function App() {
           </div>
           <div className="track">
             <div className="ticks" />
-            <div className="segments">
-              {phases.map(({ name, start }, i) => (
-                <button
-                  key={name}
-                  aria-current={i === phase ? 'step' : undefined}
-                  style={{ flex: (phases[i + 1]?.start ?? duration) - start }}
-                  onClick={() => pauseAt(start)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
+            {clip ? (
+              <div className="film" aria-label="Source frames">
+                {Array.from({ length: 12 }, (_, i) => {
+                  const shot = clip.frames[clip.nearest((duration * (i + 0.5)) / 12)]
+                  return (
+                    <button
+                      key={i}
+                      title={'Go to frame ' + shot.index}
+                      onClick={() => pauseAt(shot.time)}
+                    >
+                      <img alt="" src={shot.src} />
+                    </button>
+                  )
+                })}
+                {clip.frames
+                  .filter((f) => !f.visibility)
+                  .map((f) => (
+                    <i
+                      key={f.index}
+                      title="Missing pose"
+                      style={{
+                        left: (100 * f.time) / duration + '%',
+                        width: 100 / clip.frames.length + '%',
+                      }}
+                    />
+                  ))}
+              </div>
+            ) : (
+              <div className="segments">
+                {phases.map(({ name, start }, i) => (
+                  <button
+                    key={name}
+                    aria-current={i === phase ? 'step' : undefined}
+                    style={{ flex: (phases[i + 1]?.start ?? duration) - start }}
+                    onClick={() => pauseAt(start)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="cursor" style={{ left: (100 * time) / duration + '%' }} />
             <input
               type="range"

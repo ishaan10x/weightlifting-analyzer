@@ -150,11 +150,13 @@ export function Scene({
   pose,
   layers,
   joint,
+  side,
   request,
   onRotate,
 }: {
   pose: Pose
   layers: Layers
+  side: number
   joint: Joint
   request: CameraRequest
   onRotate: () => void
@@ -177,6 +179,7 @@ export function Scene({
         pose={pose}
         barbell={layers.barbell}
         bones={layers.bones}
+        side={side}
         selected={layers.guides ? joint : null}
       />
       {layers.path && <Path pose={pose} />}

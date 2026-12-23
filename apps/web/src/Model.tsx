@@ -153,8 +153,8 @@ function Barbell({ center }: { center: V }) {
   )
 }
 
-function AngleGuide({ pose, joint }: { pose: Pose; joint: Joint }) {
-  const [a, b, c] = jointPoints(pose, joint)
+function AngleGuide({ pose, joint, side }: { pose: Pose; joint: Joint; side: number }) {
+  const [a, b, c] = jointPoints(pose, joint, side)
   const u = a.clone().sub(b).normalize(),
     v = c.clone().sub(b).normalize()
   const normal = u.clone().cross(v)
@@ -189,10 +189,12 @@ export function Model({
   barbell,
   bones,
   selected,
+  side,
 }: {
   pose: Pose
   barbell: boolean
   bones: boolean
+  side: number
   selected: Joint | null
 }) {
   const { center, chest, bar, tilt, limbs } = pose
@@ -254,7 +256,7 @@ export function Model({
         </group>
       ))}
       {barbell && <Barbell center={bar} />}
-      {selected && <AngleGuide pose={pose} joint={selected} />}
+      {selected && <AngleGuide pose={pose} joint={selected} side={side} />}
     </group>
   )
 }

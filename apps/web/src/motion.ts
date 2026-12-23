@@ -114,7 +114,7 @@ export function jointPoints(pose: Pose, joint: Joint, side = 1): [V, V, V] {
   }
 }
 
-export function angle(pose: Pose, joint: Joint) {
-  const [a, b, c] = jointPoints(pose, joint)
+export function angle(pose: Pose, joint: Joint, side = 1) {
+  const [a, b, c] = jointPoints(pose, joint, side)
   return MathUtils.radToDeg(a.clone().sub(b).angleTo(c.clone().sub(b)))
 }
