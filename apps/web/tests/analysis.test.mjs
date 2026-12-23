@@ -28,6 +28,12 @@ if [ "$(cat "$1")" = "bad" ]; then
  echo "Invalid clip" > "$2/progress.txt"
  exit 1
 fi
+if [ "$(cat "$1")" = "trim" ]; then
+ test "$4" = '1.75'
+ test "$5" = '5.25'
+else
+ test "$#" -eq 3
+fi
 echo "Tracking" > "$2/progress.txt"
 sleep 0.25
 echo 'preview' > "$2/0.jpg"
@@ -46,10 +52,10 @@ echo '{"frames":[{},{}]}' > "$2/motion.json"
     })
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     const url = 'http://127.0.0.1:' + server.address().port
-    const post = (body, origin = url) =>
+    const post = (body, origin = url, extra = {}) =>
       fetch(url, {
         method: 'POST',
-        headers: { origin, 'Content-Type': 'application/octet-stream' },
+        headers: { ...extra, origin, 'Content-Type': 'application/octet-stream' },
         body,
       })
     const status = async () => (await fetch(url)).json()
@@ -64,6 +70,17 @@ echo '{"frames":[{},{}]}' > "$2/motion.json"
     assert.deepEqual((await status()).clips, [])
     assert.equal((await post('clip', 'https://other.example')).status, 403)
     assert.equal((await post('')).status, 413)
+    for (const [a, b] of [
+      ['1', '1.1'],
+      ['-1', '5'],
+      ['0', '21'],
+      ['2', '1'],
+      ['1', 'NaN'],
+      ['', '2'],
+    ]) {
+      assert.equal((await post('trim', url, { 'X-Clip-Start': a, 'X-Clip-End': b })).status, 400)
+    }
+    assert.equal((await post('trim', url, { 'X-Clip-Start': '1' })).status, 400)
     const upload = await post('clip')
     assert.equal(upload.status, 202)
     const { id } = await upload.json()
@@ -80,5 +97,8 @@ echo '{"frames":[{},{}]}' > "$2/motion.json"
     assert.match(fail.job.progress, /Invalid clip/)
     assert.deepEqual(fail.clips, [id])
     assert.deepEqual(await readdir(folder), [id])
+    const trimmed = await post('trim', url, { 'X-Clip-Start': '1.75', 'X-Clip-End': '5.25' })
+    assert.equal(trimmed.status, 202)
+    assert.equal((await finish()).job.state, 'ready')
   },
 )

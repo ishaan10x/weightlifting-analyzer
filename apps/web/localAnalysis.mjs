@@ -16,10 +16,12 @@ export function localAnalysis({ runner, folder }) {
   let job = null
   let child = null
 
-  async function launch(input, dest, title, current) {
+  async function launch(input, dest, title, current, trim) {
     try {
       await new Promise((resolve, reject) => {
-        child = spawn(runner, [input, dest, title], { stdio: ['ignore', 'ignore', 'inherit'] })
+        child = spawn(runner, [input, dest, title, ...trim], {
+          stdio: ['ignore', 'ignore', 'inherit'],
+        })
         child.once('error', reject)
         child.once('close', (code) =>
           code === 0 ? resolve() : reject(Error('Worker exited ' + code)),
@@ -67,6 +69,19 @@ export function localAnalysis({ runner, folder }) {
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > maxBytes)
         return send(413, 'Choose a video under 150 MB.')
       if (job?.state === 'running') return send(409, 'Another lift is processing.')
+      const from = req.headers['x-clip-start']
+      const to = req.headers['x-clip-end']
+      const trim = []
+      if (from !== undefined || to !== undefined) {
+        const decimal = /^(?:0|[1-9]\d*)(?:\.\d+)?$/
+        if (!decimal.test(from ?? '') || !decimal.test(to ?? ''))
+          return send(400, 'Select a valid start and end time.')
+        const a = Number(from),
+          b = Number(to)
+        if (!Number.isFinite(b) || a < 0 || b - a < 0.5 - 1e-6 || b - a > 20 + 1e-6)
+          return send(400, 'Choose a section between 0.5 and 20 seconds.')
+        trim.push(String(a), String(b))
+      }
       const id = randomUUID()
       const title =
         String(req.headers['x-clip-title'] ?? '')
@@ -88,7 +103,7 @@ export function localAnalysis({ runner, folder }) {
         current.state = 'error'
         throw error
       }
-      void launch(input, dest, title, current)
+      void launch(input, dest, title, current, trim)
       return send(202, current)
     }
     if (req.method !== 'GET') return send(405, 'Unsupported method')
