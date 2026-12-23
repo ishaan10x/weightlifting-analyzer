@@ -67,9 +67,14 @@ function guideArm(l: Arm, goal: V, weight: number) {
   if (Math.min(a, b, d) < 1e-5) return
   const target = l.wrist.clone().lerp(goal, weight).sub(l.shoulder)
   if (target.lengthSq() < 1e-8) return
+  // Near extension, even a few centimetres of radial shortening can
+  // manufacture tens of degrees of flexion. Bound it in joint-angle space.
+  const bendAngle = Math.acos(clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1))
+  const minimumAngle = Math.max(0, bendAngle - Math.PI / 36)
+  const minimumReach = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(minimumAngle))
   const reach = clamp(
     d + weight * (goal.distanceTo(l.shoulder) - d),
-    Math.max(Math.abs(a - b) + 1e-6, d - 0.065),
+    Math.max(Math.abs(a - b) + 1e-6, minimumReach),
     d + 0.55 * (a + b - d),
   )
   const axis = target.normalize()
@@ -134,6 +139,13 @@ function inferGrip(
   )
     return
 
+  // The ordinary grip correction can already resolve a weak arm. Retain
+  // its inference flag when the independently supported anchor confirms it.
+  const originalWeak = frame.pose.limbs[side].wrist.clone().multiplyScalar(scale)
+  const originalGap = gap(originalWeak)
+  if (gap(arm.wrist) <= 0.065 * scale && originalGap >= 0.12 * scale && originalGap <= 0.32 * scale)
+    return side
+
   const confidence = clamp((difference - 0.08) / 0.16, 0, 1)
   const reach = arm.shoulder.distanceTo(arm.wrist)
   const radius = gap(arm.shoulder)
@@ -164,7 +176,11 @@ function inferGrip(
   return side
 }
 
-export function fitTrack(track: Track, profile: Profile) {
+export function fitTrack(input: Track, profile: Profile, useImage = false) {
+  const track =
+    useImage && input.frames.every((f) => f.imagePose)
+      ? { ...input, frames: input.frames.map((f) => ({ ...f, pose: f.imagePose! })) }
+      : input
   const raw = measurements(track)
   const scale = profile.height && raw.height > 0.1 ? profile.height / 100 / raw.height : 1
   const size = (key: keyof Profile) => (profile[key] ? profile[key]! / 100 : raw[key] * scale)
@@ -204,6 +220,24 @@ export function fitTrack(track: Track, profile: Profile) {
         // The grip lies in the palm. Leave room between wrist and shaft,
         // preserving the observed reach whenever the hand could bridge it.
         if (frame.plate) {
+          if (!profile.grip) {
+            // A plate constrains the hand perpendicular to the shaft, but
+            // leaves its along-shaft position uncertain. Relax the estimated
+            // grip slightly if the current arm reach cannot bridge the gap
+            // within a palm's length. Measured grip keeps its original target.
+            const sign = j ? 1 : -1
+            const reach = l.shoulder.distanceTo(l.wrist)
+            const radial = Math.hypot(bar.y - l.shoulder.y, bar.z - l.shoulder.z)
+            const nominal = goal.x - l.shoulder.x
+            const radialReach = Math.sqrt(Math.max(0, reach * reach - nominal * nominal))
+            const palm = 0.18 * size('forearm')
+            const wanted = clamp(radialReach, Math.max(0, radial - palm), radial + palm)
+            const across = Math.sqrt(Math.max(0, reach * reach - wanted * wanted))
+            const targetX = l.shoulder.x + (Math.sign(nominal) || sign) * across
+            const maxShift = 0.5 * size('forearm')
+            const shifted = goal.x + clamp(targetX - goal.x, -maxShift, maxShift)
+            goal.x = bar.x + sign * Math.max(0.1 * scale, sign * (shifted - bar.x))
+          }
           const distance = goal.distanceTo(l.shoulder)
           const offset = clamp(distance - l.shoulder.distanceTo(l.wrist), 0, 0.32 * size('forearm'))
           if (distance > offset) goal.lerp(l.shoulder, offset / distance)

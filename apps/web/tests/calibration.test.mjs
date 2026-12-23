@@ -131,3 +131,42 @@ test('missing evidence, weak anchors and remote bars do not trigger inferred gri
     assert.ok(fitTrack(clip, {}).frames.every((f) => f.inferredArm === undefined))
   }
 })
+
+test('a short estimated grip does not create artificial flexion in nearly straight arms', () => {
+  const base = sample(2.53)
+  const center = base.bar.clone()
+  center.x -= 0.12
+  center.y -= 0.16
+  center.z += 0.05
+  const track = example({ center: center.toArray(), pixel: [180, 80], score: 0.95 })
+  for (const f of track.frames) for (const l of f.pose.limbs) l.elbow.z += 0.03
+  const before = JSON.stringify(track.frames)
+  const m = measurements(track)
+  for (const grip of [undefined, m.grip * 100]) {
+    const fit = fitTrack(track, { grip })
+    for (const f of fit.frames) {
+      for (const [side, l] of f.pose.limbs.entries()) {
+        assert.ok(angle(f.pose, 'Elbow', side) >= angle(track.at(0), 'Elbow', side) - 5.00001)
+        near(l.shoulder.distanceTo(l.elbow), m.upper)
+        near(l.elbow.distanceTo(l.wrist), m.forearm)
+        const gap = Math.hypot(l.wrist.y - center.y, l.wrist.z - center.z)
+        const old = track.at(0).limbs[side].wrist
+        assert.ok(gap < Math.hypot(old.y - center.y, old.z - center.z))
+        if (grip === undefined) assert.ok(gap < 0.08)
+      }
+    }
+  }
+  assert.equal(JSON.stringify(track.frames), before)
+})
+
+test('the image reconstruction remains opt-in when fitting arm motion', () => {
+  const track = example()
+  for (const f of track.frames) f.imagePose = sample(1.35)
+  const before = JSON.stringify(track.frames)
+  const regular = fitTrack(track, {})
+  const image = fitTrack(track, {}, true)
+  near(angle(regular.at(0), 'Knee'), angle(track.at(0), 'Knee'))
+  near(angle(image.at(0), 'Knee'), angle(track.frames[0].imagePose, 'Knee'))
+  assert.ok(Math.abs(angle(regular.at(0), 'Knee') - angle(image.at(0), 'Knee')) > 10)
+  assert.equal(JSON.stringify(track.frames), before)
+})
