@@ -1,0 +1,118 @@
+.trimDialog {
+  width: min(600px, 94vw);
+  max-height: 92dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  background: #202327;
+  border: 1px solid #454b52;
+  border-radius: 16px;
+  padding: 20px;
+  color: #f3f4f5;
+}
+#root:has(.analyze) .trimDialog .trimHeader {
+  height: auto;
+  padding: 0 0 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  border-bottom: 1px solid #41464c;
+}
+.trimDialog div {
+  margin: 0;
+  color: inherit;
+}
+.trimDialog .trimHeader button {
+  padding: 8px;
+}
+.trimDialog p {
+  font-size: 13px;
+  color: #c6cdd2;
+  line-height: 1.5;
+  margin: 7px 0;
+}
+.trimDialog video {
+  display: block;
+  width: 100%;
+  max-height: 36dvh;
+  margin: 14px 0;
+  background: #111315;
+  border-radius: 9px;
+}
+.trimDialog .trimRange,
+.trimDialog .trimTips,
+.trimDialog .trimTitle {
+  display: block;
+  margin: 14px 0;
+}
+.trimDialog .trimFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.trimDialog label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.trimDialog input:not([type='range']) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  background: #171a1d;
+  color: #fff;
+  border: 1px solid #515963;
+  border-radius: 7px;
+  font: inherit;
+}
+.trimDialog input[type='range'] {
+  width: 100%;
+  margin: 8px 0;
+  accent-color: var(--accent);
+}
+.trimDialog .trimActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.trimDialog .trimActions button {
+  min-height: 38px;
+  border: 1px solid #515963;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.trimDialog .trimTips {
+  background: #292d32;
+  border: 1px solid #3b4148;
+  border-radius: 9px;
+  padding: 12px;
+  font-size: 13px;
+}
+.trimDialog footer {
+  border-top: 1px solid #41464c;
+  padding-top: 14px;
+}
+.trimDialog footer button[type='submit'] {
+  background: var(--accent);
+  color: #15181a;
+  font-weight: 600;
+}
+@media (max-width: 420px) {
+  .trimDialog {
+    padding: 12px;
+  }
+  .trimDialog .trimActions button {
+    padding-inline: 8px;
+  }
+}
+.trimDialog .trimSliders {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.trimDialog .trimTips {
+  display: block;
+}

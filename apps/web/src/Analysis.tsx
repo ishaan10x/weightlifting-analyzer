@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Upload, LoaderCircle, X } from 'lucide-react'
 import { loadAnalysis, type Recording } from './recording'
+import { TrimVideo } from './TrimVideo'
+import { maxVideoBytes, timeLabel } from './trim'
+import './analysis.css'
 
 type Job = { id: string; title: string; state: 'running' | 'ready' | 'error'; progress: string }
 type Status = { clips: string[]; job: Job | null }
@@ -11,6 +14,21 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [revision, refresh] = useState(0)
+  const [pending, setPending] = useState<File | null>(null)
+  const [elapsed, setElapsed] = useState(0)
+  const started = useRef<number | null>(null)
+  useEffect(() => {
+    if (!busy || !status) {
+      started.current = null
+      setElapsed(0)
+      return
+    }
+    if (started.current === null) started.current = Date.now()
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - (started.current ?? Date.now())) / 1000))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [busy, Boolean(status)])
   const opened = useRef(new Set<string>())
   const requested = useRef('')
   useEffect(() => {
@@ -64,12 +82,17 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
       window.clearTimeout(timer)
     }
   }, [revision, onClip])
-  async function upload(video: File) {
+  function prepare(video: File) {
     setError('')
-    if (!video.size || video.size > 150 * 1024 ** 2) {
+    if (!video.size || video.size > maxVideoBytes) {
       setError('Choose a nonempty video up to 150 MB.')
       return
     }
+    setPending(video)
+  }
+  async function upload(video: File, title: string, trim: Record<string, string>) {
+    setPending(null)
+    setError('')
     setBusy(true)
     setStatus('Reading video')
     try {
@@ -77,10 +100,8 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
-          'X-Clip-Title': video.name
-            .replace(/\.[^.]*$/, '')
-            .replace(/[^a-zA-Z0-9 _-]/g, ' ')
-            .slice(0, 48),
+          'X-Clip-Title': title,
+          ...trim,
         },
         body: video,
       })
@@ -106,9 +127,18 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
         onChange={(e) => {
           const video = e.target.files?.[0]
           e.target.value = ''
-          if (video) void upload(video)
+          if (video) prepare(video)
         }}
       />
+      {pending && (
+        <TrimVideo
+          file={pending}
+          cancel={() => setPending(null)}
+          submit={(title, headers) => {
+            void upload(pending, title, headers)
+          }}
+        />
+      )}
       <button
         className="analyze"
         title="Local processing · MP4 or MOV · up to 20 seconds and 150 MB"
@@ -121,7 +151,11 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
       </button>
       {(error || status) && (
         <div className="jobStatus" role={error ? 'alert' : 'status'}>
-          {error || status}
+          {error || (
+            <>
+              {status} · {timeLabel(elapsed)} elapsed
+            </>
+          )}
           {error && (
             <button aria-label="Dismiss error" onClick={() => setError('')}>
               <X />
