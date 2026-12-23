@@ -19,3 +19,7 @@ data/*
 
 # IDE
 .vscode/
+
+# Web viewer
+node_modules/
+dist/
