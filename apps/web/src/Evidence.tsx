@@ -6,6 +6,9 @@ type Frame = Recording['frames'][number]
 const joints = ['Hip', 'Knee', 'Ankle', 'Toe', 'Shoulder', 'Elbow', 'Wrist']
 
 export function Evidence({
+  imageAvailable,
+  useImage,
+  setImage,
   frame,
   model,
   pause,
@@ -13,6 +16,9 @@ export function Evidence({
   first,
   last,
 }: {
+  imageAvailable: boolean
+  useImage: boolean
+  setImage: (enabled: boolean) => void
   frame: Frame
   model: string
   pause: () => void
@@ -49,6 +55,22 @@ export function Evidence({
             <ChevronRight />
           </button>
         </div>
+        {imageAvailable && (
+          <label className="imageFitControl">
+            <input
+              type="checkbox"
+              checked={useImage}
+              onChange={(e) => setImage(e.target.checked)}
+            />
+            <span>
+              Refine from video
+              <small>
+                Experimental. Uses nearby frames and 2D evidence in Fitted mode. Hidden joints can
+                still be wrong.
+              </small>
+            </span>
+          </label>
+        )}
         <table>
           <thead>
             <tr>

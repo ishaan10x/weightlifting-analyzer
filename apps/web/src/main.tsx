@@ -42,6 +42,15 @@ import { fitTrack } from './calibration'
 import { Evidence } from './Evidence'
 import { detectEvents, makeReference, type Marks } from './reference'
 import { Timing, readTiming } from './Timing'
+import { RepPicker } from './RepPicker'
+import { detectReps, sliceRecording, type Rep } from './reps'
+import { SourceView } from './SourceView'
+import { ReferenceSelector } from './ReferenceSelector'
+import {
+  makeRecordedReference,
+  resolveRecordedReference,
+  type RecordedChoice,
+} from './recordedReference'
 import './style.css'
 
 const format = (n: number) => '0:' + n.toFixed(2).padStart(5, '0')
@@ -132,7 +141,7 @@ function App() {
   return (
     <>
       {import.meta.env.DEV && import.meta.env.LOCAL_ANALYSIS && <Analysis onClip={onClip} />}
-      <Player
+      <SetPlayer
         key={selected}
         clip={all.find((c) => c.name === selected)}
         clips={all}
@@ -142,39 +151,95 @@ function App() {
   )
 }
 
+type Selection = {
+  clip?: Recording
+  clips: Recording[]
+  setSelected: (name: string) => void
+  failed: boolean
+}
+
+function SetPlayer(props: Selection) {
+  const full = props.clip
+  const reps = useMemo(() => (full ? detectReps(full) : []), [full])
+  const [selected, select] = useState<number | null>(() => (reps.length > 1 ? 0 : null))
+  const segment = selected === null ? undefined : reps[selected]
+  const primary = useMemo(
+    () => (full && segment ? sliceRecording(full, segment.start, segment.end) : full),
+    [full, segment],
+  )
+  const [compare, setCompare] = useState(false)
+  const [showRef, showReference] = useState(
+    () => new URLSearchParams(location.search).get('reference') === '1',
+  )
+  return (
+    <Player
+      key={selected ?? 'set'}
+      {...props}
+      clip={primary}
+      {...{ full, reps, selected, select, compare, setCompare, showRef, showReference }}
+    />
+  )
+}
+
 function Player({
   clip: primary,
   clips,
   setSelected,
   failed,
-}: {
-  clip?: Recording
-  clips: Recording[]
-  setSelected: (name: string) => void
-  failed: boolean
+  full,
+  reps,
+  selected,
+  select,
+  compare,
+  setCompare,
+  showRef,
+  showReference,
+}: Selection & {
+  full?: Recording
+  reps: Rep[]
+  selected: number | null
+  select: (i: number | null) => void
+  compare: boolean
+  setCompare: (value: boolean) => void
+  showRef: boolean
+  showReference: (value: boolean) => void
 }) {
-  const [compare, setCompare] = useState(false)
   const raw = compare && primary?.comparison ? primary.comparison : primary
+  const wholeSet = selected === null && reps.length > 1
   const [profile, setProfile] = useState(() => readProfile(primary?.name ?? ''))
   const [fitted, setFitted] = useState(
     () => !!primary?.frames.some((f) => f.plate) || !!Object.keys(profile).length,
   )
-  const clip = useMemo(() => (raw && fitted ? fitTrack(raw, profile) : raw), [raw, profile, fitted])
-  const [showRef, showReference] = useState(
-    () => new URLSearchParams(location.search).get('reference') === '1',
+  const [useImage, setImage] = useState(false)
+  const imageAvailable = !!raw?.frames[0]?.imagePose
+  const clip = useMemo(
+    () => (raw && fitted ? fitTrack(raw, profile, useImage) : raw),
+    [raw, profile, fitted, useImage],
   )
   const [savedMarks, updateMarks] = useState<Marks | null>(() =>
     primary ? readTiming(primary) : null,
   )
   // Both reconstruction models share the same source clock and landmark frames.
-  const marks = useMemo(
-    () => savedMarks ?? (primary ? detectEvents(primary) : []),
-    [primary, savedMarks],
-  )
-  const reference = useMemo(
-    () => (showRef && clip ? makeReference(clip, marks) : null),
-    [showRef, clip, marks],
-  )
+  const marks = useMemo(() => {
+    if (savedMarks) return savedMarks
+    const rep = selected === null ? undefined : reps[selected]
+    if (rep) return rep.marks.map((i) => (i === null ? null : i - rep.start))
+    return primary ? detectEvents(primary) : []
+  }, [primary, savedMarks, reps, selected])
+  const [choice, choose] = useState<RecordedChoice | null>(null)
+  const reference = useMemo(() => {
+    if (!showRef || !clip || wholeSet) return null
+    if (choice) {
+      const source = resolveRecordedReference(clips, choice, readTiming)
+      if (source) {
+        const other = fitted
+          ? { ...source.clip, ...fitTrack(source.clip, readProfile(source.clip.name), useImage) }
+          : source.clip
+        return makeRecordedReference(clip, marks, other, source.marks)
+      }
+    }
+    return { ...makeReference(clip, marks), limited: () => false, reason: null }
+  }, [showRef, clip, marks, wholeSet, choice, clips, fitted, useImage])
   const barTrack = useMemo(
     () =>
       clip?.frames.some((f) => f.plate)
@@ -201,6 +266,8 @@ function Player({
   const uncertain = (name: Joint) =>
     frame &&
     (limited(frame.visibility, name, side) || (name === 'Elbow' && frame.inferredArm === side))
+  const limitedComparison = (name: Joint) =>
+    uncertain(name) || (frame && reference?.limited(frame.time, name, side))
   const curves = useMemo(
     () =>
       joints.map((joint) =>
@@ -223,53 +290,6 @@ function Player({
     bones: false,
     guides: true,
   })
-  const sourceCanvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = sourceCanvas.current
-    if (!canvas || !clip || !images || !frame) return
-    const img = images[clip.nearest(frame.time)]
-    const paint = () => {
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.drawImage(img, 0, 0)
-      if (layers.path && barTrack) {
-        ctx.beginPath()
-        let drawing = false
-        for (const f of clip.frames) {
-          if (!f.plate) {
-            drawing = false
-            continue
-          }
-          if (!drawing) ctx.moveTo(...f.plate.pixel)
-          else ctx.lineTo(...f.plate.pixel)
-          drawing = true
-        }
-        ctx.strokeStyle = '#c1fa60bb'
-        ctx.lineWidth = 3
-        ctx.stroke()
-      }
-      if (frame.plate && (layers.barbell || layers.path)) {
-        const [x, y] = frame.plate.pixel
-        ctx.beginPath()
-        ctx.arc(x, y, 10, 0, Math.PI * 2)
-        ctx.strokeStyle = '#172115'
-        ctx.lineWidth = 6
-        ctx.stroke()
-        ctx.strokeStyle = frame.plate.interpolated ? '#ffbc60' : '#c1fa60'
-        ctx.lineWidth = 3
-        ctx.stroke()
-      }
-    }
-    if (img.complete && img.naturalWidth) paint()
-    else {
-      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
-      img.addEventListener('load', paint)
-    }
-    return () => img.removeEventListener('load', paint)
-  }, [frame, clip, images, source, layers.path, layers.barbell, barTrack])
-
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [loop, setLoop] = useState(true)
@@ -329,7 +349,7 @@ function Player({
       if (
         (document.querySelector('dialog[open]') &&
           !(
-            document.querySelector('.scoresDialog[open],.alignDialog[open]') &&
+            document.querySelector('.scoresDialog[open],.alignDialog[open],.sourceDialog[open]') &&
             ['ArrowLeft', 'ArrowRight'].includes(e.code)
           )) ||
         e.altKey ||
@@ -398,6 +418,7 @@ function Player({
             ))}
           </div>
         )}
+        {full && <RepPicker clip={full} {...{ reps, selected, select }} />}
         {clips.length > 0 && (
           <select
             className="clipSelect"
@@ -421,22 +442,11 @@ function Player({
       <main className={focus ? 'focus' : ''}>
         <div className="workspace">
           <section className="stage panel" aria-label="3D snatch viewer">
-            {frame && source && (
-              <div className="reference">
-                <canvas ref={sourceCanvas} aria-label="Source footage" />
-                <span>Source · Frame {frame.index}</span>
-                {barTrack && (layers.path || layers.barbell) && (
-                  <small
-                    className={frame.plate && !frame.plate.interpolated ? 'tracked' : 'uncertain'}
-                  >
-                    {!frame.plate
-                      ? 'Plate not visible'
-                      : frame.plate.interpolated
-                        ? 'Plate · Interpolated'
-                        : 'Plate · Tracked'}
-                  </small>
-                )}
-              </div>
+            {frame && source && images && clip && (
+              <SourceView
+                {...{ clip, frame, images, layers, step }}
+                pause={() => setPlaying(false)}
+              />
             )}
             <div className="canvas">
               <Scene
@@ -447,6 +457,7 @@ function Player({
                   path: layers.path && (!clip || !!barTrack),
                 }}
                 reference={ghost}
+                sampleReference={!choice}
                 tracked={!!frame?.plate}
                 inferredArm={frame?.inferredArm}
                 evidence={frame?.visibility}
@@ -457,7 +468,11 @@ function Player({
               <div>
                 <h1>Snatch</h1>
                 <span className="sample">
-                  <Box size={14} /> {clip ? clip.model + ' · 3D estimate' : 'Sample motion'}
+                  <Box size={14} />{' '}
+                  {clip
+                    ? clip.model +
+                      (useImage && imageAvailable && fitted ? ' · Image fit' : ' · 3D estimate')
+                    : 'Sample motion'}
                 </span>
               </div>
               <div className="views">
@@ -485,6 +500,12 @@ function Player({
             )}
             {frame && clip && (
               <Evidence
+                imageAvailable={imageAvailable}
+                useImage={useImage && fitted}
+                setImage={(enabled) => {
+                  if (enabled) setFitted(true)
+                  setImage(enabled)
+                }}
                 frame={frame}
                 model={clip.model}
                 pause={() => setPlaying(false)}
@@ -492,6 +513,9 @@ function Player({
                 first={frame === clip.frames[0]}
                 last={frame === clip.frames[clip.frames.length - 1]}
               />
+            )}
+            {choice && reference && !ghost && (
+              <div className="compareNote">{reference.reason ?? 'Outside shared lift phases'}</div>
             )}
             <div className="phaseTag">
               {frame ? (
@@ -540,9 +564,18 @@ function Player({
                 {clip && (
                   <button
                     className="refToggle"
-                    aria-pressed={showRef}
-                    title="Overlay the illustrated sample snatch scaled to this lifter"
-                    onClick={() => showReference(!showRef)}
+                    aria-pressed={showRef && !wholeSet}
+                    title={
+                      wholeSet
+                        ? 'Open the first rep to compare it'
+                        : 'Overlay a snatch scaled to this lifter'
+                    }
+                    onClick={() => {
+                      if (wholeSet) {
+                        select(0)
+                        showReference(true)
+                      } else showReference(!showRef)
+                    }}
                   >
                     <i />
                     Reference
@@ -575,17 +608,17 @@ function Player({
                       className="refValue"
                       title={
                         ghost
-                          ? uncertain(name)
+                          ? limitedComparison(name)
                             ? 'Comparison withheld for limited evidence'
-                            : 'Difference from sample, lifter minus sample'
-                          : 'Outside sample range'
+                            : 'Difference from reference, lifter minus reference'
+                          : 'Outside comparison range'
                       }
                     >
                       {ghost ? Math.round(angle(ghost, name, side)) + '°' : '—'}
                       <small>
                         {!ghost
                           ? ''
-                          : uncertain(name)
+                          : limitedComparison(name)
                             ? 'Low signal'
                             : angleDifference(angle(pose, name, side), angle(ghost, name, side))}
                       </small>
@@ -678,8 +711,21 @@ function Player({
               </label>
             </div>
           </div>
-          {primary && reference && (
+          {primary && full && reference && (
             <Timing
+              selector={
+                <ReferenceSelector
+                  clips={clips}
+                  target={full}
+                  rep={selected}
+                  value={choice}
+                  onChange={(next) => {
+                    setPlaying(false)
+                    choose(next)
+                  }}
+                />
+              }
+              recorded={!!choice}
               clip={primary}
               index={primary.nearest(time)}
               marks={marks}

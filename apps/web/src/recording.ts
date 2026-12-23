@@ -8,9 +8,13 @@ type Plate = {
   pixel: [number, number]
   score: number
   interpolated?: boolean
+  source?: 'plate-circle' | 'plate-pair' | 'plate-rim'
+  secondaryPixel?: [number, number]
 }
 type RawFrame = {
   plate?: Plate
+  observations?: [number, number][]
+  imageFit?: Record<keyof Limb, Point>[]
   index: number
   time: number
   visibility: number[] | null
@@ -25,6 +29,19 @@ type Track = {
 type MotionFile = Track & { title?: string; comparison?: Track }
 const keys = ['hip', 'knee', 'ankle', 'toe', 'shoulder', 'elbow', 'wrist'] as const
 
+function pixel(v: unknown) {
+  return Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
+}
+function validLimbs(v: RawFrame['limbs']) {
+  return (
+    Array.isArray(v) &&
+    v.length === 2 &&
+    v.every((l) =>
+      keys.every((k) => Array.isArray(l?.[k]) && l[k].length === 3 && l[k].every(Number.isFinite)),
+    )
+  )
+}
+
 function validate(f: RawFrame) {
   if (
     (f.plate !== undefined &&
@@ -32,9 +49,10 @@ function validate(f: RawFrame) {
         !Array.isArray(f.plate.center) ||
         f.plate.center.length !== 3 ||
         !f.plate.center.every(Number.isFinite) ||
-        !Array.isArray(f.plate.pixel) ||
-        f.plate.pixel.length !== 2 ||
-        !f.plate.pixel.every(Number.isFinite) ||
+        !pixel(f.plate.pixel) ||
+        (f.plate.secondaryPixel !== undefined && !pixel(f.plate.secondaryPixel)) ||
+        (f.plate.source !== undefined &&
+          !['plate-pair', 'plate-rim', 'plate-circle'].includes(f.plate.source)) ||
         !Number.isFinite(f.plate.score) ||
         f.plate.score < 0 ||
         f.plate.score > 1 ||
@@ -42,13 +60,12 @@ function validate(f: RawFrame) {
     !Number.isSafeInteger(f.index) ||
     f.index < 0 ||
     !Number.isFinite(f.time) ||
-    !Array.isArray(f.limbs) ||
-    f.limbs.length !== 2 ||
-    !f.limbs.every((l) =>
-      keys.every(
-        (key) => Array.isArray(l?.[key]) && l[key].length === 3 && l[key].every(Number.isFinite),
-      ),
-    ) ||
+    !validLimbs(f.limbs) ||
+    (f.imageFit !== undefined && !validLimbs(f.imageFit)) ||
+    (f.observations !== undefined &&
+      (!Array.isArray(f.observations) ||
+        f.observations.length !== 12 ||
+        !f.observations.every(pixel))) ||
     (f.visibility !== null &&
       (!Array.isArray(f.visibility) ||
         f.visibility.length !== 14 ||
@@ -59,8 +76,7 @@ function validate(f: RawFrame) {
 
 function toPose(frame: RawFrame): Pose {
   const limbs = frame.limbs.map(
-    (raw) =>
-      Object.fromEntries(Object.entries(raw).map(([k, p]) => [k, new Vector3(...p)])) as Limb,
+    (raw) => Object.fromEntries(keys.map((k) => [k, new Vector3(...raw[k])])) as Limb,
   )
   const middle = (key: keyof Limb) => limbs[0][key].clone().lerp(limbs[1][key], 0.5)
   const center = middle('hip')
@@ -78,11 +94,15 @@ function toPose(frame: RawFrame): Pose {
 function track(name: string, data: Track, base: string) {
   if (data.version !== 1 || data.frames.length < 2) throw Error('Unsupported motion file')
   data.frames.forEach(validate)
+  if (data.frames.some((f) => !!f.imageFit !== !!data.frames[0].imageFit))
+    throw Error('Incomplete image fit')
   const offset = data.frames[0].time
   const frames = data.frames.map((f) => ({
     time: f.time - offset,
     index: f.index,
     pose: toPose(f),
+    imagePose: f.imageFit ? toPose({ ...f, limbs: f.imageFit }) : undefined,
+    observations: f.observations,
     inferredArm: undefined as number | undefined,
     plate: f.plate,
     visibility: f.visibility,

@@ -185,7 +185,11 @@ export function makeRecordedReference(
   }
   function limited(time: number, joint: Joint, side: number) {
     const frame = frameAt(time)
-    return !frame || jointLimited(frame.visibility, joint, side)
+    return (
+      !frame ||
+      (joint === 'Elbow' && frame.inferredArm === side) ||
+      jointLimited(frame.visibility, joint, side)
+    )
   }
   return { at, clock, limited, reason: null }
 }

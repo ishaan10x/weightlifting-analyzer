@@ -85,3 +85,35 @@ test('invalid positions or evidence never reach the renderer', () => {
     )
   }
 })
+
+test('optional video evidence is validated, complete and independent of raw poses', () => {
+  const frames = [frame(1, 0), frame(2, 0.033)]
+  for (const f of frames) {
+    f.observations = Array.from({ length: 12 }, () => [0.2, 0.8])
+    f.imageFit = structuredClone(f.limbs)
+    f.imageFit[1].wrist[2] += 0.05
+    f.plate = {
+      center: [0, 1, 0.15],
+      pixel: [42, 90],
+      score: 0.85,
+      secondaryPixel: [343, 91],
+      source: 'plate-pair',
+    }
+  }
+  const data = { version: 1, fps: 30, frames }
+  const track = recording('test', data)
+  const a = track.frames[0]
+  assert.equal(a.observations.length, 12)
+  assert.ok(Math.abs(a.imagePose.limbs[1].wrist.z - a.pose.limbs[1].wrist.z - 0.05) < 1e-8)
+  assert.deepEqual(a.plate.secondaryPixel, [343, 91])
+  for (const value of [
+    { observations: [] },
+    { imageFit: [{}] },
+    { imageFit: undefined },
+    { plate: { ...frames[0].plate, secondaryPixel: [1, Infinity] } },
+  ]) {
+    assert.throws(() =>
+      recording('bad', { ...data, frames: [{ ...frames[0], ...value }, frames[1]] }),
+    )
+  }
+})

@@ -172,6 +172,7 @@ function Path({
 
 export function Scene({
   reference,
+  sampleReference,
   pose,
   layers,
   barTrack,
@@ -186,6 +187,7 @@ export function Scene({
   pose: Pose
   layers: Layers
   reference?: Pose | null
+  sampleReference: boolean
   inferredArm?: number
   evidence?: number[] | null
   barTrack?: (Vector3 | null)[]
@@ -218,7 +220,7 @@ export function Scene({
         side={side}
         selected={layers.guides ? joint : null}
       />
-      {reference && <ReferenceRig pose={reference} />}
+      {reference && <ReferenceRig pose={reference} drawGrip={sampleReference} />}
       {layers.path && <Path {...{ pose, barTrack, tracked }} />}
     </Canvas>
   )

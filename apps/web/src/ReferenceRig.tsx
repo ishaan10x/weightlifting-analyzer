@@ -27,13 +27,13 @@ function Segment({ a, b }: { a: Vector3; b: Vector3 }) {
   )
 }
 
-export function ReferenceRig({ pose }: { pose: Pose }) {
+export function ReferenceRig({ pose, drawGrip }: { pose: Pose; drawGrip: boolean }) {
   const [a, b] = pose.limbs
   const links = [
     [a.hip, b.hip],
     [a.shoulder, b.shoulder],
     [pose.center, pose.chest],
-    [a.wrist, b.wrist],
+    ...(drawGrip ? [[a.wrist, b.wrist]] : []),
     ...pose.limbs.flatMap((l) => [
       [l.hip, l.knee],
       [l.knee, l.ankle],

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, X, SlidersHorizontal } from 'lucide-react'
 import { events, validMarks, type Marks } from './reference'
 import type { Recording } from './recording'
@@ -17,6 +17,8 @@ export function readTiming(clip: Recording) {
   return null
 }
 export function Timing({
+  selector,
+  recorded,
   clip,
   index,
   marks,
@@ -27,6 +29,8 @@ export function Timing({
   pause,
 }: {
   clip: Recording
+  selector: ReactNode
+  recorded: boolean
   index: number
   marks: Marks
   manual: boolean
@@ -59,12 +63,9 @@ export function Timing({
   return (
     <>
       <nav className="phaseNav" aria-label="Snatch comparison">
-        <span className="sampleLabel">
-          <i />
-          Sample snatch
-        </span>
+        {selector}
         {earliest === undefined ? (
-          <small>Timing unavailable. Mark a frame to align the sample.</small>
+          <small>Mark a frame to align the reference.</small>
         ) : (
           events.map(([label], i) => {
             const ix = marks[i]
@@ -103,18 +104,19 @@ export function Timing({
       <dialog
         onClose={() => setOpened(false)}
         ref={dialog}
-        aria-label="Align sample snatch"
+        aria-label="Align lift timing"
         className="alignDialog"
       >
         <h2>
-          Align sample snatch
+          Align lift timing
           <button aria-label="Close timing" onClick={() => dialog.current?.close()}>
             <X />
           </button>
         </h2>
         <p>
-          The cyan skeleton shows an illustrated snatch scaled to this lifter. Use it as a visual
-          example.
+          {recorded
+            ? 'The cyan skeleton uses another recording scaled to this lifter. Edit this lift’s markers here. Open the other lift to edit its timing.'
+            : 'The cyan skeleton follows an illustrated snatch scaled to this lifter. Use it as a visual example.'}
         </p>
         <p>
           Step through frames and choose Set here for each moment. Clear any events outside the
