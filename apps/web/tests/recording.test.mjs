@@ -34,3 +34,54 @@ test('hidden left wrist affects left elbow visibility only', () => {
   assert.ok(!limited(scores, 'Hip', 1))
   assert.ok(limited(null, 'Knee', 0))
 })
+
+test('two estimates share one source clock and preview without sharing joints', () => {
+  const a = [frame(20, 7), frame(21, 7.03)]
+  const b = structuredClone(a)
+  b[0].limbs[0].wrist[0] += 0.2
+  const motion = {
+    version: 1,
+    fps: 30,
+    model: 'Example',
+    frames: a,
+    comparison: { version: 1, fps: 30, frames: b },
+  }
+  const clip = recording('a', motion, '/analysis/a')
+  assert.equal(clip.model, 'Example')
+  assert.equal(clip.comparison.model, 'MediaPipe')
+  assert.equal(clip.frames[0].src, '/analysis/a/20.jpg')
+  assert.equal(clip.comparison.frames[0].src, clip.frames[0].src)
+  assert.notEqual(clip.at(0).limbs[0].wrist.x, clip.comparison.at(0).limbs[0].wrist.x)
+  b[0].time -= 0.02
+  assert.throws(() => recording('a', motion), /synchronized/)
+  b[0].time = 7
+  b[1].index = 22
+  assert.throws(() => recording('a', motion), /synchronized/)
+})
+
+test('invalid positions or evidence never reach the renderer', () => {
+  for (const mutate of [
+    (f) => {
+      f.limbs[1].hip[0] = NaN
+    },
+    (f) => {
+      f.limbs.pop()
+    },
+    (f) => {
+      f.visibility.pop()
+    },
+    (f) => {
+      f.visibility[0] = 1.2
+    },
+    (f) => {
+      f.index = -1
+    },
+  ]) {
+    const f = frame(20, 7)
+    mutate(f)
+    assert.throws(
+      () => recording('bad', { version: 1, fps: 30, frames: [f, frame(21, 8)] }),
+      /Invalid recording/,
+    )
+  }
+})

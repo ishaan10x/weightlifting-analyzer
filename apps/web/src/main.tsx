@@ -36,6 +36,12 @@ import {
   phaseAt,
 } from './motion'
 import { limited, loadClips, type Recording } from './recording'
+import { Analysis } from './Analysis'
+import { BodyControls, readProfile } from './BodyControls'
+import { fitTrack } from './calibration'
+import { Evidence } from './Evidence'
+import { detectEvents, makeReference, type Marks } from './reference'
+import { Timing, readTiming } from './Timing'
 import './style.css'
 
 const format = (n: number) => '0:' + n.toFixed(2).padStart(5, '0')
@@ -55,11 +61,18 @@ const shortcuts = [
   ['Scroll', 'Zoom'],
 ]
 
+function angleDifference(value: number, example: number) {
+  const diff = Math.round(value) - Math.round(example)
+  return (diff > 0 ? '+' : '') + diff + '°'
+}
+
 function Spark({
+  reference,
   values,
   progress,
   active,
 }: {
+  reference?: (number | null)[]
   values: number[]
   progress: number
   active: boolean
@@ -69,6 +82,20 @@ function Spark({
   const color = active ? '#c1fa60' : '#a6afb8'
   return (
     <svg width="105" height="34" viewBox="-3 0 126 34" aria-hidden>
+      {reference && (
+        <path
+          d={reference
+            .map((v, i) =>
+              v === null ? '' : (i && reference[i - 1] !== null ? 'L' : 'M') + i + ',' + y(v),
+            )
+            .join(' ')}
+          fill="none"
+          stroke="#68ddff"
+          strokeDasharray="4 3"
+          strokeWidth="1.6"
+          opacity=".95"
+        />
+      )}
       <polyline
         points={values.map((a, i) => i + ',' + y(a)).join(' ')}
         fill="none"
@@ -85,27 +112,38 @@ function Spark({
 function App() {
   const [clips, setClips] = useState<Recording[]>([])
   const [selected, setSelected] = useState('')
+  const [runs, setRuns] = useState<Recording[]>([])
+  const onClip = useCallback((item: Recording, select: boolean) => {
+    setRuns((old) => [item, ...old.filter((c) => c.name !== item.name)])
+    if (select) setSelected(item.name)
+  }, [])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     if (!import.meta.env.DEV) return
     loadClips()
       .then((list) => {
         setClips(list)
-        if (list.length) setSelected(list.reduce((a, b) => (a.missing <= b.missing ? a : b)).name)
+        if (list.length)
+          setSelected((old) => old || list.reduce((a, b) => (a.missing <= b.missing ? a : b)).name)
       })
       .catch(() => setFailed(true))
   }, [])
+  const all = [...runs, ...clips]
   return (
-    <Player
-      key={selected}
-      clip={clips.find((c) => c.name === selected)}
-      {...{ clips, setSelected, failed }}
-    />
+    <>
+      {import.meta.env.DEV && import.meta.env.LOCAL_ANALYSIS && <Analysis onClip={onClip} />}
+      <Player
+        key={selected}
+        clip={all.find((c) => c.name === selected)}
+        clips={all}
+        {...{ setSelected, failed }}
+      />
+    </>
   )
 }
 
 function Player({
-  clip,
+  clip: primary,
   clips,
   setSelected,
   failed,
@@ -115,6 +153,35 @@ function Player({
   setSelected: (name: string) => void
   failed: boolean
 }) {
+  const [compare, setCompare] = useState(false)
+  const raw = compare && primary?.comparison ? primary.comparison : primary
+  const [profile, setProfile] = useState(() => readProfile(primary?.name ?? ''))
+  const [fitted, setFitted] = useState(
+    () => !!primary?.frames.some((f) => f.plate) || !!Object.keys(profile).length,
+  )
+  const clip = useMemo(() => (raw && fitted ? fitTrack(raw, profile) : raw), [raw, profile, fitted])
+  const [showRef, showReference] = useState(
+    () => new URLSearchParams(location.search).get('reference') === '1',
+  )
+  const [savedMarks, updateMarks] = useState<Marks | null>(() =>
+    primary ? readTiming(primary) : null,
+  )
+  // Both reconstruction models share the same source clock and landmark frames.
+  const marks = useMemo(
+    () => savedMarks ?? (primary ? detectEvents(primary) : []),
+    [primary, savedMarks],
+  )
+  const reference = useMemo(
+    () => (showRef && clip ? makeReference(clip, marks) : null),
+    [showRef, clip, marks],
+  )
+  const barTrack = useMemo(
+    () =>
+      clip?.frames.some((f) => f.plate)
+        ? clip.frames.map((f) => (f.plate ? f.pose.bar : null))
+        : undefined,
+    [clip],
+  )
   const duration = clip?.duration ?? sampleDuration
   const at = clip?.at ?? sample
   const clamp = (n: number) => Math.max(0, Math.min(duration, n))
@@ -122,6 +189,18 @@ function Player({
   const [side, setSide] = useState(clip?.side ?? 1)
   const [source, setSource] = useState(true)
   const frame = clip?.frames[clip.nearest(time)]
+  const ghost = useMemo(
+    () => (reference && frame ? reference.at(frame.time) : null),
+    [frame, reference],
+  )
+  const refCurves = useMemo(() => {
+    if (!reference) return
+    const poses = Array.from({ length: 121 }, (_, i) => reference.at((i * duration) / 120))
+    return joints.map((j) => poses.map((p) => (p ? angle(p, j, side) : null)))
+  }, [reference, duration, side])
+  const uncertain = (name: Joint) =>
+    frame &&
+    (limited(frame.visibility, name, side) || (name === 'Elbow' && frame.inferredArm === side))
   const curves = useMemo(
     () =>
       joints.map((joint) =>
@@ -131,13 +210,19 @@ function Player({
   )
   const images = useMemo(
     () =>
-      clip?.frames.map((f) => {
+      primary?.frames.map((f) => {
         const img = new Image()
         img.src = f.src
         return img
       }),
-    [clip],
+    [primary],
   )
+  const [layers, setLayers] = useState<Layers>({
+    barbell: !clip || !!barTrack,
+    path: false,
+    bones: false,
+    guides: true,
+  })
   const sourceCanvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = sourceCanvas.current
@@ -146,7 +231,36 @@ function Player({
     const paint = () => {
       canvas.width = img.naturalWidth
       canvas.height = img.naturalHeight
-      canvas.getContext('2d')?.drawImage(img, 0, 0)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(img, 0, 0)
+      if (layers.path && barTrack) {
+        ctx.beginPath()
+        let drawing = false
+        for (const f of clip.frames) {
+          if (!f.plate) {
+            drawing = false
+            continue
+          }
+          if (!drawing) ctx.moveTo(...f.plate.pixel)
+          else ctx.lineTo(...f.plate.pixel)
+          drawing = true
+        }
+        ctx.strokeStyle = '#c1fa60bb'
+        ctx.lineWidth = 3
+        ctx.stroke()
+      }
+      if (frame.plate && (layers.barbell || layers.path)) {
+        const [x, y] = frame.plate.pixel
+        ctx.beginPath()
+        ctx.arc(x, y, 10, 0, Math.PI * 2)
+        ctx.strokeStyle = '#172115'
+        ctx.lineWidth = 6
+        ctx.stroke()
+        ctx.strokeStyle = frame.plate.interpolated ? '#ffbc60' : '#c1fa60'
+        ctx.lineWidth = 3
+        ctx.stroke()
+      }
     }
     if (img.complete && img.naturalWidth) paint()
     else {
@@ -154,18 +268,12 @@ function Player({
       img.addEventListener('load', paint)
     }
     return () => img.removeEventListener('load', paint)
-  }, [frame, clip, images, source])
+  }, [frame, clip, images, source, layers.path, layers.barbell, barTrack])
 
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [loop, setLoop] = useState(true)
   const [joint, setJoint] = useState<Joint>('Knee')
-  const [layers, setLayers] = useState<Layers>({
-    barbell: !clip,
-    path: false,
-    bones: false,
-    guides: true,
-  })
   const [request, setRequest] = useState<CameraRequest>({ view: '3D' })
   const [focus, setFocus] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -219,7 +327,11 @@ function Player({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
-        dialog.current?.open ||
+        (document.querySelector('dialog[open]') &&
+          !(
+            document.querySelector('.scoresDialog[open],.alignDialog[open]') &&
+            ['ArrowLeft', 'ArrowRight'].includes(e.code)
+          )) ||
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -256,7 +368,7 @@ function Player({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [playing])
+  }, [playing, clip])
 
   return (
     <div
@@ -273,6 +385,19 @@ function Player({
           Liftlab
         </div>
         <span className="divider" /> <span className="section">Motion analysis</span>
+        {primary?.comparison && (
+          <div className="modelSelect" role="group" aria-label="Reconstruction">
+            {[primary.model, primary.comparison.model].map((model, i) => (
+              <button
+                key={model}
+                aria-pressed={compare === Boolean(i)}
+                onClick={() => setCompare(Boolean(i))}
+              >
+                {model}
+              </button>
+            ))}
+          </div>
+        )}
         {clips.length > 0 && (
           <select
             className="clipSelect"
@@ -283,7 +408,7 @@ function Player({
             <option value="">Sample motion</option>
             {clips.map((c) => (
               <option key={c.name} value={c.name}>
-                {c.name} · 3D estimate
+                {c.title} · {c.comparison ? 'Compare' : c.model}
               </option>
             ))}
           </select>
@@ -300,16 +425,39 @@ function Player({
               <div className="reference">
                 <canvas ref={sourceCanvas} aria-label="Source footage" />
                 <span>Source · Frame {frame.index}</span>
+                {barTrack && (layers.path || layers.barbell) && (
+                  <small
+                    className={frame.plate && !frame.plate.interpolated ? 'tracked' : 'uncertain'}
+                  >
+                    {!frame.plate
+                      ? 'Plate not visible'
+                      : frame.plate.interpolated
+                        ? 'Plate · Interpolated'
+                        : 'Plate · Tracked'}
+                  </small>
+                )}
               </div>
             )}
             <div className="canvas">
-              <Scene {...{ pose, layers, joint, request, side }} onRotate={rotate} />
+              <Scene
+                {...{ pose, joint, request, side, barTrack }}
+                layers={{
+                  ...layers,
+                  barbell: layers.barbell && (!clip || !!frame?.plate),
+                  path: layers.path && (!clip || !!barTrack),
+                }}
+                reference={ghost}
+                tracked={!!frame?.plate}
+                inferredArm={frame?.inferredArm}
+                evidence={frame?.visibility}
+                onRotate={rotate}
+              />
             </div>
             <div className="stageHead">
               <div>
                 <h1>Snatch</h1>
                 <span className="sample">
-                  <Box size={14} /> {clip ? 'Estimated 3D · ' + clip.name : 'Sample motion'}
+                  <Box size={14} /> {clip ? clip.model + ' · 3D estimate' : 'Sample motion'}
                 </span>
               </div>
               <div className="views">
@@ -325,15 +473,39 @@ function Player({
                 ))}
               </div>
             </div>
+            {raw && (
+              <BodyControls
+                clip={raw}
+                profile={profile}
+                apply={setProfile}
+                fitted={fitted}
+                select={setFitted}
+                pause={() => setPlaying(false)}
+              />
+            )}
+            {frame && clip && (
+              <Evidence
+                frame={frame}
+                model={clip.model}
+                pause={() => setPlaying(false)}
+                step={step}
+                first={frame === clip.frames[0]}
+                last={frame === clip.frames[clip.frames.length - 1]}
+              />
+            )}
             <div className="phaseTag">
               {frame ? (
                 <>
-                  <i className={limited(frame.visibility, joint, side) ? 'warn' : ''} />
+                  <i
+                    className={uncertain(joint) || frame.inferredArm !== undefined ? 'warn' : ''}
+                  />
                   {!frame.visibility
                     ? 'Gap filled'
-                    : limited(frame.visibility, joint, side)
-                      ? joint + ' · Limited visibility'
-                      : 'Pose detected'}
+                    : frame.inferredArm !== undefined
+                      ? (frame.inferredArm === 0 ? 'Right' : 'Left') + ' arm inferred'
+                      : uncertain(joint)
+                        ? joint + ' · Limited visibility'
+                        : '3D estimate'}
                 </>
               ) : (
                 <>
@@ -365,13 +537,24 @@ function Player({
               <h2>
                 <Activity />
                 Joint angles
+                {clip && (
+                  <button
+                    className="refToggle"
+                    aria-pressed={showRef}
+                    title="Overlay the illustrated sample snatch scaled to this lifter"
+                    onClick={() => showReference(!showRef)}
+                  >
+                    <i />
+                    Reference
+                  </button>
+                )}
               </h2>
               {joints.map((name, i) => (
                 <button
                   key={name}
                   title={
-                    frame && limited(frame.visibility, name, side)
-                      ? 'Estimated from low-visibility or missing landmarks'
+                    uncertain(name)
+                      ? 'Estimated with limited image evidence or a grip constraint'
                       : undefined
                   }
                   aria-pressed={layers.guides && joint === name}
@@ -383,11 +566,33 @@ function Player({
                   <span>
                     {name}
                     <strong>
-                      {frame && limited(frame.visibility, name, side) ? '≈' : ''}
+                      {uncertain(name) ? '≈' : ''}
                       {Math.round(angle(pose, name, side))}°
                     </strong>
                   </span>
+                  {reference && (
+                    <span
+                      className="refValue"
+                      title={
+                        ghost
+                          ? uncertain(name)
+                            ? 'Comparison withheld for limited evidence'
+                            : 'Difference from sample, lifter minus sample'
+                          : 'Outside sample range'
+                      }
+                    >
+                      {ghost ? Math.round(angle(ghost, name, side)) + '°' : '—'}
+                      <small>
+                        {!ghost
+                          ? ''
+                          : uncertain(name)
+                            ? 'Low signal'
+                            : angleDifference(angle(pose, name, side), angle(ghost, name, side))}
+                      </small>
+                    </span>
+                  )}
                   <Spark
+                    reference={refCurves?.[i]}
                     values={curves[i]}
                     progress={time / duration}
                     active={layers.guides && joint === name}
@@ -418,7 +623,7 @@ function Player({
                 </>
               )}
               {options
-                .filter(([id]) => !clip || (id !== 'barbell' && id !== 'path'))
+                .filter(([id]) => !clip || barTrack || (id !== 'barbell' && id !== 'path'))
                 .map(([id, label, Icon]) => (
                   <button
                     key={id}
@@ -473,6 +678,18 @@ function Player({
               </label>
             </div>
           </div>
+          {primary && reference && (
+            <Timing
+              clip={primary}
+              index={primary.nearest(time)}
+              marks={marks}
+              manual={!!savedMarks}
+              aligned={!!ghost}
+              change={updateMarks}
+              seek={(i) => pauseAt(primary.frames[i].time)}
+              pause={() => setPlaying(false)}
+            />
+          )}
           <div className="track">
             <div className="ticks" />
             {clip ? (

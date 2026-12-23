@@ -3,13 +3,59 @@ import type { Pose } from './motion.ts'
 
 type Point = [number, number, number]
 type Limb = Pose['limbs'][number]
+type Plate = {
+  center: Point
+  pixel: [number, number]
+  score: number
+  interpolated?: boolean
+}
 type RawFrame = {
+  plate?: Plate
   index: number
   time: number
   visibility: number[] | null
   limbs: Record<keyof Limb, Point>[]
 }
-type MotionFile = { version: number; fps: number; frames: RawFrame[] }
+type Track = {
+  version: number
+  fps: number
+  frames: RawFrame[]
+  model?: string
+}
+type MotionFile = Track & { title?: string; comparison?: Track }
+const keys = ['hip', 'knee', 'ankle', 'toe', 'shoulder', 'elbow', 'wrist'] as const
+
+function validate(f: RawFrame) {
+  if (
+    (f.plate !== undefined &&
+      (!f.plate ||
+        !Array.isArray(f.plate.center) ||
+        f.plate.center.length !== 3 ||
+        !f.plate.center.every(Number.isFinite) ||
+        !Array.isArray(f.plate.pixel) ||
+        f.plate.pixel.length !== 2 ||
+        !f.plate.pixel.every(Number.isFinite) ||
+        !Number.isFinite(f.plate.score) ||
+        f.plate.score < 0 ||
+        f.plate.score > 1 ||
+        (f.plate.interpolated !== undefined && typeof f.plate.interpolated !== 'boolean'))) ||
+    !Number.isSafeInteger(f.index) ||
+    f.index < 0 ||
+    !Number.isFinite(f.time) ||
+    !Array.isArray(f.limbs) ||
+    f.limbs.length !== 2 ||
+    !f.limbs.every((l) =>
+      keys.every(
+        (key) => Array.isArray(l?.[key]) && l[key].length === 3 && l[key].every(Number.isFinite),
+      ),
+    ) ||
+    (f.visibility !== null &&
+      (!Array.isArray(f.visibility) ||
+        f.visibility.length !== 14 ||
+        !f.visibility.every((x) => Number.isFinite(x) && x >= 0 && x <= 1)))
+  )
+    throw Error('Invalid recording frame')
+}
 
 function toPose(frame: RawFrame): Pose {
   const limbs = frame.limbs.map(
@@ -20,21 +66,34 @@ function toPose(frame: RawFrame): Pose {
   const center = middle('hip')
   const chest = middle('shoulder')
   const tilt = Math.atan2(chest.z - center.z, chest.y - center.y)
-  return { limbs, center, chest, tilt, bar: middle('wrist') }
+  return {
+    limbs,
+    center,
+    chest,
+    tilt,
+    bar: frame.plate ? new Vector3(...frame.plate.center) : middle('wrist'),
+  }
 }
 
-export function recording(name: string, data: MotionFile) {
+function track(name: string, data: Track, base: string) {
   if (data.version !== 1 || data.frames.length < 2) throw Error('Unsupported motion file')
+  data.frames.forEach(validate)
   const offset = data.frames[0].time
   const frames = data.frames.map((f) => ({
     time: f.time - offset,
     index: f.index,
     pose: toPose(f),
+    inferredArm: undefined as number | undefined,
+    plate: f.plate,
     visibility: f.visibility,
-    src: '/local-clips/' + name + '/' + f.index + '.jpg',
+    src: base + '/' + f.index + '.jpg',
   }))
   const duration = frames[frames.length - 1].time
-  if (!frames.every((f, i) => i === 0 || f.time > frames[i - 1].time))
+  if (
+    !frames.every(
+      (f, i) => i === 0 || (f.time > frames[i - 1].time && f.index > frames[i - 1].index),
+    )
+  )
     throw Error('Invalid frame timestamps')
   function nearest(t: number) {
     let lo = 0,
@@ -56,6 +115,7 @@ export function recording(name: string, data: MotionFile) {
   )
   return {
     name,
+    model: data.model ?? 'MediaPipe',
     frames,
     duration,
     nearest,
@@ -64,7 +124,30 @@ export function recording(name: string, data: MotionFile) {
     at: (t: number) => frames[nearest(t)].pose,
   }
 }
+export function recording(name: string, data: MotionFile, base = '/local-clips/' + name) {
+  const primary = track(name, data, base)
+  const comparison = data.comparison && track(name, data.comparison, base)
+  if (
+    comparison &&
+    (comparison.frames.length !== primary.frames.length ||
+      comparison.frames.some(
+        (f, i) =>
+          f.index !== primary.frames[i].index ||
+          Math.abs(data.comparison!.frames[i].time - data.frames[i].time) > 0.001,
+      ))
+  )
+    throw Error('Comparison frames are not synchronized')
+  return { ...primary, title: data.title || name, comparison }
+}
 export type Recording = ReturnType<typeof recording>
+
+export async function loadAnalysis(id: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw Error('Invalid recording identifier')
+  const base = '/analysis/' + id
+  const response = await fetch(base + '/motion.json')
+  if (!response.ok) throw Error('Could not open the reconstruction.')
+  return recording('analysis:' + id, await response.json(), base)
+}
 
 export async function loadClips(): Promise<Recording[]> {
   const names: string[] = await (await fetch('/local-clips/')).json()
@@ -78,7 +161,12 @@ export async function loadClips(): Promise<Recording[]> {
 }
 
 // Pairs match export_motion.py, alternating right and left.
-const triples = { Hip: [4, 0, 1], Knee: [0, 1, 2], Ankle: [1, 2, 3], Elbow: [4, 5, 6] }
+const triples = {
+  Hip: [4, 0, 1],
+  Knee: [0, 1, 2],
+  Ankle: [1, 2, 3],
+  Elbow: [4, 5, 6],
+}
 export function limited(scores: number[] | null, joint: keyof typeof triples, side: number) {
   return !scores || triples[joint].some((i) => scores[2 * i + side] < 0.5)
 }

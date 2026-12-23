@@ -9,6 +9,7 @@ import {
 } from 'three'
 import { jointPoints, sides, type Joint, type Pose } from './motion'
 
+const amber = '#ffba64'
 const ivory = '#dfe5e8',
   dark = '#363e47',
   lime = '#c0fa53'
@@ -35,6 +36,7 @@ function Link({
   shape,
   depth = 1,
   trim = 0.09,
+  color = ivory,
 }: {
   a: V
   b: V
@@ -42,6 +44,7 @@ function Link({
   shape: keyof typeof profiles
   depth?: number
   trim?: number
+  color?: string
 }) {
   const d = b.clone().sub(a)
   const geometry = useMemo(() => roundedProfile(profiles[shape]), [shape])
@@ -52,7 +55,7 @@ function Link({
       quaternion={new Quaternion().setFromUnitVectors(axis, d.clone().normalize())}
       scale={[r, d.length() * (1 - 2 * trim), r * depth]}
     >
-      <meshStandardMaterial color={ivory} roughness={0.52} />
+      <meshStandardMaterial color={color} roughness={0.52} />
     </mesh>
   )
 }
@@ -184,15 +187,32 @@ function AngleGuide({ pose, joint, side }: { pose: Pose; joint: Joint; side: num
   )
 }
 
+// Draw a schematic hand only if the wrist can plausibly reach the shaft.
+function Grip({ wrist, bar, bones }: { wrist: V; bar: V; bones: boolean }) {
+  const palm = bar.clone().setX(wrist.x)
+  const gap = palm.distanceTo(wrist)
+  if (gap < 0.015 || gap > 0.13 || Math.abs(wrist.x - bar.x) > 0.69) return null
+  return (
+    <>
+      <Link a={wrist} b={palm} shape="bone" r={bones ? 0.018 : 0.038} trim={0} />
+      <Ball at={palm} r={bones ? 0.025 : 0.041} color={bones ? lime : ivory} />
+    </>
+  )
+}
+
 export function Model({
   pose,
   barbell,
+  inferredArm,
+  evidence,
   bones,
   selected,
   side,
 }: {
   pose: Pose
   barbell: boolean
+  inferredArm?: number
+  evidence?: number[] | null
   bones: boolean
   side: number
   selected: Joint | null
@@ -236,14 +256,37 @@ export function Model({
         <group key={i}>
           <Link a={hip} b={knee} r={bones ? 0.03 : 0.093} shape={bones ? 'bone' : 'thigh'} />
           <Link a={knee} b={ankle} r={bones ? 0.026 : 0.072} shape={bones ? 'bone' : 'shin'} />
-          <Link a={shoulder} b={elbow} r={bones ? 0.025 : 0.061} shape={bones ? 'bone' : 'arm'} />
-          <Link a={elbow} b={wrist} r={bones ? 0.022 : 0.052} shape={bones ? 'bone' : 'forearm'} />
+          <Link
+            color={inferredArm === i ? amber : ivory}
+            a={shoulder}
+            b={elbow}
+            r={bones ? 0.025 : 0.061}
+            shape={bones ? 'bone' : 'arm'}
+          />
+          <Link
+            color={inferredArm === i ? amber : ivory}
+            a={elbow}
+            b={wrist}
+            r={bones ? 0.022 : 0.052}
+            shape={bones ? 'bone' : 'forearm'}
+          />
+          {barbell && <Grip {...{ wrist, bar, bones }} />}
           {[hip, knee, ankle, shoulder, elbow, wrist].map((at, j) => (
             <Ball
               key={j}
               at={at}
               r={bones ? 0.032 : [0.078, 0.055, 0.04, 0.068, 0.04, 0.048][j]}
-              color={bones ? lime : j === 5 ? ivory : dark}
+              color={
+                (inferredArm === i && j >= 4) ||
+                evidence === null ||
+                (evidence && evidence[2 * (j >= 3 ? j + 1 : j) + i] < 0.5)
+                  ? amber
+                  : bones
+                    ? lime
+                    : j === 5
+                      ? ivory
+                      : dark
+              }
             />
           ))}
           <group

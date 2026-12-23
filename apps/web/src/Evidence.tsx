@@ -1,0 +1,95 @@
+import { useRef } from 'react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import type { Recording } from './recording'
+
+type Frame = Recording['frames'][number]
+const joints = ['Hip', 'Knee', 'Ankle', 'Toe', 'Shoulder', 'Elbow', 'Wrist']
+
+export function Evidence({
+  frame,
+  model,
+  pause,
+  step,
+  first,
+  last,
+}: {
+  frame: Frame
+  model: string
+  pause: () => void
+  step: (n: number) => void
+  first: boolean
+  last: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const gv = model === 'GVHMR'
+  return (
+    <>
+      <button
+        className="scoresButton"
+        onClick={() => {
+          pause()
+          ref.current?.showModal()
+        }}
+      >
+        2D scores
+      </button>
+      <dialog className="scoresDialog" aria-label="2D joint scores" ref={ref}>
+        <h2>
+          2D joint scores
+          <button aria-label="Close scores" onClick={() => ref.current?.close()}>
+            <X />
+          </button>
+        </h2>
+        <div className="framePicker">
+          <button disabled={first} aria-label="Previous score frame" onClick={() => step(-1)}>
+            <ChevronLeft />
+          </button>
+          Frame {frame.index}
+          <button disabled={last} aria-label="Next score frame" onClick={() => step(1)}>
+            <ChevronRight />
+          </button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Joint</th>
+              <th>Right</th>
+              <th>Left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {joints.map((label, i) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                {[0, 1].map((j) => {
+                  const v = gv && i === 3 ? undefined : frame.visibility?.[2 * i + j]
+                  const inferred = frame.inferredArm === j && i >= 5
+                  return (
+                    <td key={j} className={v !== undefined && v < 0.5 ? 'weak' : ''}>
+                      {inferred && <span title="Fitted using bar contact">*</span>}{' '}
+                      {v === undefined ? '—' : v.toFixed(2)}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {frame.inferredArm !== undefined && (
+          <p className="weak">
+            * The fitted {frame.inferredArm === 0 ? 'right' : 'left'} elbow and wrist use the bar
+            and opposite arm to estimate the grip.
+          </p>
+        )}
+        <p>
+          {gv ? 'ViTPose detection strength' : 'Landmark visibility'} ranges from 0 to 1. Amber
+          marks scores below 0.50. A dash means no score is available.
+        </p>
+        <p>
+          Scores describe image evidence. Even a high score can miss occlusion or depth. Raw and
+          Fitted share these scores.
+        </p>
+      </dialog>
+    </>
+  )
+}

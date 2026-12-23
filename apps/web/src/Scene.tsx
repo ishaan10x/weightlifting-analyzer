@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { CanvasTexture, CatmullRomCurve3, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { duration, sample, type Joint, type Pose } from './motion'
+import { ReferenceRig } from './ReferenceRig'
 import { Model } from './Model'
 
 export const views = {
@@ -125,30 +126,58 @@ function Floor({ pose }: { pose: Pose }) {
   )
 }
 
-function Path({ pose }: { pose: Pose }) {
-  const curve = useMemo(() => {
-    // A tube needs a nonzero tangent even during the stationary setup.
-    const raw = Array.from({ length: 201 }, (_, i) => sample((duration * i) / 200).bar.setX(1.12))
-    const moving = raw.filter((pt, i) => !i || pt.distanceToSquared(raw[i - 1]) > 1e-10)
-    return new CatmullRomCurve3(moving)
-  }, [])
+function Path({
+  pose,
+  barTrack,
+  tracked,
+}: {
+  pose: Pose
+  barTrack?: (Vector3 | null)[]
+  tracked: boolean
+}) {
+  const curves = useMemo(() => {
+    const paths: Vector3[][] = []
+    let segment: Vector3[] = []
+    const points =
+      barTrack ?? Array.from({ length: 201 }, (_, i) => sample((duration * i) / 200).bar)
+    for (const point of points) {
+      if (!point) {
+        segment = []
+        continue
+      }
+      const at = point.clone().add(new Vector3(1.12, 0, 0))
+      if (!segment.length) paths.push(segment)
+      if (!segment.length || at.distanceToSquared(segment[segment.length - 1]) > 1e-10)
+        segment.push(at)
+    }
+    return paths.filter((s) => s.length > 1).map((s) => new CatmullRomCurve3(s))
+  }, [barTrack])
   return (
     <group>
-      <mesh>
-        <tubeGeometry args={[curve, 240, 0.005, 8, false]} />
-        <meshBasicMaterial color="#bcfd56" transparent opacity={0.82} depthTest={false} />
-      </mesh>
-      <mesh position={pose.bar.clone().setX(1.12)}>
-        <sphereGeometry args={[0.019]} />
-        <meshBasicMaterial color="#bcfd56" transparent depthTest={false} />
-      </mesh>
+      {curves.map((curve, i) => (
+        <mesh key={i}>
+          <tubeGeometry args={[curve, Math.max(12, curve.points.length * 2), 0.005, 8, false]} />
+          <meshBasicMaterial color="#bcfd56" transparent opacity={0.82} depthTest={false} />
+        </mesh>
+      ))}
+      {(!barTrack || tracked) && (
+        <mesh position={pose.bar.clone().add(new Vector3(1.12, 0, 0))}>
+          <sphereGeometry args={[0.019]} />
+          <meshBasicMaterial color="#bcfd56" transparent depthTest={false} />
+        </mesh>
+      )}
     </group>
   )
 }
 
 export function Scene({
+  reference,
   pose,
   layers,
+  barTrack,
+  tracked,
+  inferredArm,
+  evidence,
   joint,
   side,
   request,
@@ -156,6 +185,11 @@ export function Scene({
 }: {
   pose: Pose
   layers: Layers
+  reference?: Pose | null
+  inferredArm?: number
+  evidence?: number[] | null
+  barTrack?: (Vector3 | null)[]
+  tracked: boolean
   side: number
   joint: Joint
   request: CameraRequest
@@ -177,12 +211,15 @@ export function Scene({
       <Floor pose={pose} />
       <Model
         pose={pose}
+        inferredArm={inferredArm}
+        evidence={evidence}
         barbell={layers.barbell}
         bones={layers.bones}
         side={side}
         selected={layers.guides ? joint : null}
       />
-      {layers.path && <Path pose={pose} />}
+      {reference && <ReferenceRig pose={reference} />}
+      {layers.path && <Path {...{ pose, barTrack, tracked }} />}
     </Canvas>
   )
 }

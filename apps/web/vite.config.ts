@@ -1,3 +1,4 @@
+import { localAnalysis } from './localAnalysis.mjs'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readdir, readFile } from 'node:fs/promises'
@@ -45,4 +46,14 @@ function localClips(): Plugin {
     },
   }
 }
-export default defineConfig({ plugins: [react(), localClips()] })
+const runner = process.env.LIFTLAB_ANALYZER
+const folder = process.env.LIFTLAB_RUNS
+const enabled = Boolean(runner && folder)
+export default defineConfig(({ command }) => ({
+  define: { 'import.meta.env.LOCAL_ANALYSIS': JSON.stringify(enabled && command === 'serve') },
+  plugins: [
+    react(),
+    localClips(),
+    runner && folder && command === 'serve' && localAnalysis({ runner, folder }),
+  ],
+}))
