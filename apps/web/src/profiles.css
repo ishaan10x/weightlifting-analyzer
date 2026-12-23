@@ -1,0 +1,107 @@
+.bodyDialog:has(.profileContent) {
+  width: min(540px, 94vw);
+  max-height: 90dvh;
+  box-sizing: border-box;
+  border: 1px solid #41464c;
+  border-radius: 16px;
+  background: #202327;
+  padding: 22px;
+  overflow: auto;
+}
+.bodyDialog .profileContent,
+.bodyDialog .profileContent div {
+  display: block;
+  margin: 0;
+  color: inherit;
+}
+.bodyDialog .profileHeader {
+  height: auto;
+  padding: 0 0 14px;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  border-bottom: 1px solid #41464c;
+}
+.bodyDialog .profileHeader button {
+  padding: 8px;
+}
+.bodyDialog h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.bodyDialog p {
+  margin: 8px 0 12px;
+}
+.bodyDialog .profileLibrary,
+.bodyDialog form {
+  display: block;
+  margin: 16px 0 0;
+}
+.bodyDialog .profileLibrary {
+  background: #292d32;
+  border: 1px solid #3b4148;
+  border-radius: 10px;
+  padding: 14px;
+}
+.bodyDialog .profileLibrary label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.bodyDialog .profileLibrary input,
+.bodyDialog .profileLibrary select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid #515963;
+  border-radius: 7px;
+  background: #181b1e;
+  color: #f3f4f5;
+  font: inherit;
+}
+.bodyDialog .measurements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bodyDialog .profileContent .profileActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.bodyDialog .profileActions button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #515963;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.bodyDialog .profileActions button[type='submit'] {
+  background: var(--accent, #c7ef68);
+  color: #15181a;
+  margin-left: auto;
+}
+.bodyDialog .profileConfirm {
+  padding-top: 8px;
+}
+.bodyDialog .profileMessage {
+  color: #d3e99b;
+  font-size: 13px;
+}
+.bodyDialog .profileMessage:empty {
+  display: none;
+}
+@media (max-width: 420px) {
+  .bodyDialog:has(.profileContent) {
+    padding: 14px;
+  }
+  .bodyDialog .measurements {
+    gap: 8px;
+  }
+  .bodyDialog .profileActions button {
+    padding-inline: 8px;
+  }
+}
