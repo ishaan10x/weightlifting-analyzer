@@ -1,0 +1,25 @@
+.phaseNav .recordedReferencePicker {
+  flex: 0 1 145px;
+  min-width: 90px;
+  max-width: 170px;
+  margin-right: 5px;
+}
+.recordedReferencePicker i {
+  flex-shrink: 0;
+}
+.recordedReferencePicker select {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 4px;
+  border: 1px solid #306477;
+  border-radius: 6px;
+  background: #17333d;
+  color: #8ee7ff;
+  text-overflow: ellipsis;
+}
+@media (max-width: 730px) {
+  .phaseNav .recordedReferencePicker {
+    max-width: none;
+    margin-right: 0;
+  }
+}
