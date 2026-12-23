@@ -5,7 +5,14 @@ import { TrimVideo } from './TrimVideo'
 import { maxVideoBytes, timeLabel } from './trim'
 import './analysis.css'
 
-type Job = { id: string; title: string; state: 'running' | 'ready' | 'error'; progress: string }
+type Job = {
+  id: string
+  title: string
+  state: 'running' | 'ready' | 'error' | 'cancelled'
+  progress: string
+  startedAt?: number
+  cancelRequested?: boolean
+}
 type Status = { clips: string[]; job: Job | null }
 
 export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean) => void }) {
@@ -16,6 +23,20 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
   const [revision, refresh] = useState(0)
   const [pending, setPending] = useState<File | null>(null)
   const [elapsed, setElapsed] = useState(0)
+  const [running, setRunning] = useState<Job | null>(null)
+  const runningRef = useRef<Job | null>(null)
+  const [confirmStop, setConfirmStop] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  const [notice, setNotice] = useState('')
+  function updateRunning(job: Job | null) {
+    if (runningRef.current?.id !== job?.id || job?.cancelRequested) {
+      setConfirmStop(false)
+      setCancelError('')
+    }
+    runningRef.current = job
+    setRunning(job)
+  }
   const started = useRef<number | null>(null)
   useEffect(() => {
     if (!busy || !status) {
@@ -24,11 +45,18 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
       return
     }
     if (started.current === null) started.current = Date.now()
-    const timer = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - (started.current ?? Date.now())) / 1000))
-    }, 1000)
+    const tick = () => {
+      const origin = running?.startedAt
+      const since =
+        typeof origin === 'number' && Number.isFinite(origin) && origin > 0
+          ? origin
+          : (started.current ?? Date.now())
+      setElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000)))
+    }
+    tick()
+    const timer = window.setInterval(tick, 1000)
     return () => window.clearInterval(timer)
-  }, [busy, Boolean(status)])
+  }, [busy, Boolean(status), running?.startedAt])
   const opened = useRef(new Set<string>())
   const requested = useRef('')
   useEffect(() => {
@@ -41,14 +69,21 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
         if (!response.ok) throw Error('Local analysis service unavailable.')
         const { clips, job }: Status = await response.json()
         if (stale) return
+        setError('')
         if (job?.state === 'running') {
+          updateRunning(job)
           requested.current = job.id
           setBusy(true)
           setStatus(job.progress || 'Preparing video')
           timer = window.setTimeout(read, 1500)
         } else {
+          updateRunning(null)
           setBusy(false)
           setStatus('')
+          if (job?.state === 'cancelled') {
+            setNotice(job.progress || 'Analysis cancelled.')
+            if (requested.current === job.id) requested.current = ''
+          }
           if (job?.state === 'error' && requested.current === job.id) {
             setError(job.progress || 'Analysis failed. Try another video.')
             requested.current = ''
@@ -71,9 +106,14 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
         }
       } catch {
         if (stale) return
-        setBusy(false)
-        setStatus('')
-        setError('Local analysis service unavailable.')
+        if (runningRef.current) {
+          setError('Could not refresh analysis status. Retrying.')
+          timer = window.setTimeout(read, 2500)
+        } else {
+          setBusy(false)
+          setStatus('')
+          setError('Local analysis service unavailable.')
+        }
       }
     }
     void read()
@@ -82,8 +122,44 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
       window.clearTimeout(timer)
     }
   }, [revision, onClip])
+  async function stopAnalysis() {
+    const job = runningRef.current
+    if (!job || job.cancelRequested || stopping) return
+    setStopping(true)
+    setCancelError('')
+    try {
+      const response = await fetch('/analysis/' + encodeURIComponent(job.id) + '/cancel', {
+        method: 'POST',
+      })
+      if (!response.ok) {
+        if (response.status === 404) {
+          setConfirmStop(false)
+          setNotice('Analysis has already finished or stopped.')
+        } else {
+          throw Error('Could not stop analysis. Try again.')
+        }
+      } else {
+        const current: Job = await response.json()
+        if (
+          runningRef.current?.id === job.id &&
+          current.id === job.id &&
+          current.state === 'running'
+        ) {
+          updateRunning(current)
+          if (current.progress) setStatus(current.progress)
+        }
+        setConfirmStop(false)
+      }
+    } catch {
+      if (runningRef.current?.id === job.id) setCancelError('Could not stop analysis. Try again.')
+    } finally {
+      setStopping(false)
+      refresh((n) => n + 1)
+    }
+  }
   function prepare(video: File) {
     setError('')
+    setNotice('')
     if (!video.size || video.size > maxVideoBytes) {
       setError('Choose a nonempty video up to 150 MB.')
       return
@@ -149,15 +225,51 @@ export function Analysis({ onClip }: { onClip: (clip: Recording, select: boolean
         {busy ? <LoaderCircle className="spin" /> : <Upload />}
         <span>Analyze video</span>
       </button>
-      {(error || status) && (
-        <div className="jobStatus" role={error ? 'alert' : 'status'}>
-          {error || (
-            <>
-              {status} · {timeLabel(elapsed)} elapsed
-            </>
+      {(error || status || notice) && (
+        <div className="jobStatus">
+          <span role={error ? 'alert' : 'status'}>{error || status || notice}</span>
+          {!error && status && (
+            <span className="jobElapsed" aria-live="off">
+              {timeLabel(elapsed)} elapsed
+            </span>
           )}
-          {error && (
-            <button aria-label="Dismiss error" onClick={() => setError('')}>
+          {running && !running.cancelRequested && !confirmStop && (
+            <button
+              className="jobStop"
+              onClick={() => {
+                setConfirmStop(true)
+                setCancelError('')
+              }}
+            >
+              Stop
+            </button>
+          )}
+          {running && confirmStop && (
+            <div className="jobConfirm">
+              <strong>Stop analysis?</strong>
+              <button
+                disabled={stopping}
+                onClick={() => {
+                  setConfirmStop(false)
+                  setCancelError('')
+                }}
+              >
+                Keep
+              </button>
+              <button disabled={stopping} onClick={() => void stopAnalysis()}>
+                {stopping ? 'Stopping…' : 'Confirm stop'}
+              </button>
+              {cancelError && <span role="alert">{cancelError}</span>}
+            </div>
+          )}
+          {(error || (!status && notice)) && (
+            <button
+              aria-label={error ? 'Dismiss error' : 'Dismiss notice'}
+              onClick={() => {
+                setError('')
+                setNotice('')
+              }}
+            >
               <X />
             </button>
           )}

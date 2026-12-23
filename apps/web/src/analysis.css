@@ -116,3 +116,30 @@
 .trimDialog .trimTips {
   display: block;
 }
+.jobStatus {
+  flex-wrap: wrap;
+}
+.jobStatus:has([role='alert']),
+.jobConfirm [role='alert'] {
+  color: #ffcd86;
+}
+.jobElapsed {
+  color: #a9b3bb;
+  white-space: nowrap;
+}
+.jobStatus .jobStop,
+.jobConfirm button {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid #525b62;
+  border-radius: 7px;
+}
+.jobConfirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.jobConfirm button:last-of-type {
+  color: #ffcd86;
+}
