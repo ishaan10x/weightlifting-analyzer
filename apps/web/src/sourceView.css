@@ -1,0 +1,57 @@
+.sourceView .sourceActions,
+.sourceDialog .sourceDialogActions,
+.sourceDialog .sourceDialogHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sourceView .sourceActions button,
+.sourceDialog button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid #454b52;
+  background: #24282c;
+  color: #dce1e6;
+  font-size: 12px;
+}
+.sourceView .sourceActions button[aria-pressed='true'],
+.sourceDialog button[aria-pressed='true'] {
+  color: var(--accent, #c1fa60);
+  background: #323d27;
+}
+.sourceDialog {
+  width: min(1000px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid #454b52;
+  border-radius: 14px;
+  background: #202327;
+  padding: 16px;
+}
+.sourceDialog .sourceDialogHead,
+.sourceDialog .sourceDialogActions {
+  margin: 0;
+  color: inherit;
+}
+.sourceDialog .sourceDialogHead {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.sourceDialog canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 70dvh;
+  width: auto;
+  height: auto;
+  margin: 0 auto 12px;
+  border-radius: 8px;
+  background: #111315;
+}
+.sourceDialog p {
+  font-size: 13px;
+  color: #bbc3cc;
+}
+.sourceDialog button:disabled {
+  opacity: 0.4;
+}
