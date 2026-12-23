@@ -1,0 +1,63 @@
+header .repPicker {
+  min-width: 105px;
+  max-width: min(190px, 24vw);
+  flex-shrink: 1;
+  margin-left: auto;
+  padding: 7px 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #22272b;
+  font-size: 13px;
+}
+header .repPicker[data-selected='true'] {
+  color: var(--accent);
+}
+header .modelSelect + .repPicker,
+header .repPicker + .clipSelect,
+header .repPicker + .keys {
+  margin-left: 0;
+}
+@media (max-width: 1300px) {
+  header:has(.repPicker) {
+    gap: 12px;
+  }
+  header:has(.repPicker) .section,
+  header:has(.repPicker) .divider {
+    display: none;
+  }
+}
+@media (max-width: 1020px) {
+  header:has(.repPicker) .keys {
+    font-size: 0;
+    gap: 0;
+  }
+  header:has(.repPicker) .clipSelect {
+    min-width: 72px;
+  }
+}
+@media (max-width: 730px) {
+  header:has(.repPicker) {
+    position: relative;
+    height: 98px;
+    padding-bottom: 42px;
+    gap: 6px;
+  }
+  header .repPicker {
+    position: absolute;
+    top: 54px;
+    right: 3%;
+    max-width: 94%;
+    height: 32px;
+    margin: 0;
+  }
+  header:has(.repPicker):has(.modelSelect) .repPicker {
+    max-width: calc(94% - 170px);
+    font-size: 12px;
+  }
+  header .repPicker + .clipSelect {
+    margin-left: auto;
+  }
+}
