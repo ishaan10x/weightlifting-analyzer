@@ -98,6 +98,39 @@ def _plates(frames, p, eye, rotation, k, scale):
     return center, pixels, support
 
 
+def _stance(points, obs, visibility, times, camera, focal):
+    """Find ankle support through whole-body estimator drift.
+
+    A sustained dwell in both ankle tracks on a level platform can mean
+    both feet are planted even if global root drift lifted the entire pose.
+    Short windows, gaps and foot repositioning should not create a pin.
+    """
+    feet = points[:, 4:6]
+    eye, rotation = camera
+    depth = ((feet - eye) @ rotation.T)[:, :, 2].clip(.3)
+    ankle_uv = obs[:, 4:6, :2] / focal
+    planted = np.zeros((len(times), 2))
+    for i, time in enumerate(times):
+        start = max(times[0], min(time-.115, times[-1]-.23))
+        a, b = np.searchsorted(times, [start-1e-5, start+.23])
+        if b-a < 4 or times[b-1]-times[a] < .16 or np.diff(times[a:b]).max() > .08:
+            continue
+        xyz = feet[a:b]
+        # A common drift should not change the relative height of the feet.
+        if (np.max(xyz[:, :, 1]) > .30 or np.abs(xyz[:, 0, 1]-xyz[:, 1, 1]).mean() > .09):
+            continue
+        spread = np.linalg.norm(np.ptp(xyz, axis=0), axis=1)
+        stable = np.clip((.11-spread)/.07, 0, 1)
+        seen = visibility[a:b, 4:6] > .25
+        for j in range(2):
+            if seen[:, j].sum() >= (b-a)*.6:
+                uv = ankle_uv[a:b, j][seen[:, j]]
+                extent = np.linalg.norm(np.ptp(uv, axis=0))*depth[i, j]
+                stable[j] = np.clip((.095-extent)/.06, 0, 1)
+        planted[i] = stable * stable.min()
+    return planted
+
+
 def _solve(p, obs, visibility, size, camera, bars, times):
     import torch
 
@@ -160,10 +193,12 @@ def _solve(p, obs, visibility, size, camera, bars, times):
     # constraint in flight, through stance changes, or across a time gap.
     feet = p[:, 4:6]
     plant = np.clip((.15-feet[:, :, 1])/.04, 0, 1)
+    dwell = _stance(p, obs, visibility, times, camera, focal)
+    plant = np.maximum(plant, dwell)
     speed = np.linalg.norm(np.diff(feet, axis=0), axis=-1)/dt[:, None]
     still = t(np.minimum(plant[:-1], plant[1:]) * np.clip((.5-speed)/.35, 0, 1)
               * (dt[:, None] < .08))
-    grounded = t(plant)
+    grounded = t(2*plant + 12*dwell)
     plate_ground = t(confidence.max(1)*np.clip((.34-bar0[:, 1])/.07, 0, 1))
 
     def robust(v, radius):
@@ -224,7 +259,7 @@ def _solve(p, obs, visibility, size, camera, bars, times):
         loss += (contact*(13*torch.relu(dist-.04).square()
                           + .55*(hand[:, :, 0]-grip).square())).sum()
         ankle = joints[:, 4:6]
-        loss += 2*(grounded*(ankle[:, :, 1]-.094).square()).sum()
+        loss += (grounded*(ankle[:, :, 1]-.094).square()).sum()
         loss += 14*torch.relu(.074-ankle[:, :, 1]).square().sum()
         loss += 12*(still*ankle.diff(dim=0).square().sum(-1)).sum()
         loss += 4*(plate_ground*(bar[:, 1]-.225).square()).sum()

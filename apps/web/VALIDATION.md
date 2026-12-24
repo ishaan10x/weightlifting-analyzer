@@ -10,11 +10,13 @@ A quick development comparison used the same four rendered front and front-obliq
 | --- | ---: | ---: | ---: |
 | Previous fitted | 12.53° | 7.78° | 17.59° |
 | Previous fitted with video refinement | 9.03° | 6.69° | 14.16° |
-| Unified | 8.38° | 7.01° | 12.61° |
+| Unified | 8.49° | 6.94° | 12.72° |
 
-At 45° off front the unified errors were 3.79°, 2.86° and 11.42°. Straight on, they were 10.72°, 7.91° and 12.06°. In the head-on view the earlier video fit had 4.90° knee error. At −25° yaw and 19° elevation it also had lower elbow error, 10.77° versus 12.32°. On the side-view Lift 3 the new solver left two wrist estimates more than 13 cm from the shaft. The previous fits had zero. That gap measures agreement with the bar, not angular accuracy.
+At 45° off front the unified errors were 3.53°, 3.28° and 11.55°. Straight on, they were 10.81°, 6.28° and 12.01°. In the head-on view the earlier video fit had 4.90° knee error. At −25° yaw and 19° elevation it also had lower elbow error, 10.77° versus 12.43°. On the side-view Lift 3 the new solver left two wrist estimates more than 13 cm from the shaft. The previous fits had zero. That gap measures agreement with the bar, not angular accuracy.
 
 For real footage we selected a front-oblique snatch and a straight-on pull and catch from the [Stanford Olympic Sports Dataset](https://vision.stanford.edu/Datasets/OlympicSports/). The straight-on take was trimmed before a camera zoom. These recordings lack measured 3D targets and are for visual review. All clips and model assets remain separate from the repository.
+
+In the oblique clip the bar was located on 190 of 213 frames. During the last 30 frames the median ankle heights were 9.8 cm and 9.7 cm after fitting. The raw estimate put them at 20.4 cm and 19.8 cm. The solver assumes a standing ankle centre 9.4 cm above the floor and applies a soft constraint during sustained support. Proximity to this prior checks internal consistency. Anatomical accuracy remains unknown.
 
 ## Earlier camera experiment
 
