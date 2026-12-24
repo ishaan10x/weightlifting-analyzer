@@ -1,7 +1,7 @@
 import { Vector3 as V } from 'three'
 import { measurements } from './calibration.ts'
 import type { Joint, Pose } from './motion.ts'
-import { limited as jointLimited, type Recording } from './recording.ts'
+import { limitedAngle, type Recording } from './recording.ts'
 import { detectEvents, validMarks, type Marks } from './reference.ts'
 import { detectReps, sliceRecording } from './reps.ts'
 
@@ -185,11 +185,7 @@ export function makeRecordedReference(
   }
   function limited(time: number, joint: Joint, side: number) {
     const frame = frameAt(time)
-    return (
-      !frame ||
-      (joint === 'Elbow' && frame.inferredArm === side) ||
-      jointLimited(frame.visibility, joint, side)
-    )
+    return !frame || limitedAngle(frame, joint, side)
   }
   return { at, clock, limited, reason: null }
 }

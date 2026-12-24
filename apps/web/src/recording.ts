@@ -13,6 +13,7 @@ type Plate = {
 }
 type RawFrame = {
   plate?: Plate
+  occluded?: boolean[]
   observations?: [number, number][]
   imageFit?: Record<keyof Limb, Point>[]
   index: number
@@ -62,6 +63,10 @@ function validate(f: RawFrame) {
     !Number.isFinite(f.time) ||
     !validLimbs(f.limbs) ||
     (f.imageFit !== undefined && !validLimbs(f.imageFit)) ||
+    (f.occluded !== undefined &&
+      (!Array.isArray(f.occluded) ||
+        f.occluded.length !== 14 ||
+        !f.occluded.every((flag) => typeof flag === 'boolean'))) ||
     (f.observations !== undefined &&
       (!Array.isArray(f.observations) ||
         f.observations.length !== 12 ||
@@ -103,6 +108,7 @@ function track(name: string, data: Track, base: string) {
     pose: toPose(f),
     imagePose: f.imageFit ? toPose({ ...f, limbs: f.imageFit }) : undefined,
     observations: f.observations,
+    occluded: f.occluded,
     inferredArm: undefined as number | undefined,
     plate: f.plate,
     visibility: f.visibility,
@@ -129,7 +135,10 @@ function track(name: string, data: Track, base: string) {
   const visibility = [0, 1].map((side) =>
     frames.reduce(
       (score, f) =>
-        score + (f.visibility?.filter((_, i) => i % 2 === side).reduce((a, b) => a + b, 0) ?? 0),
+        score +
+        (visibleScores(f)
+          ?.filter((_, i) => i % 2 === side)
+          .reduce((a, b) => a + b, 0) ?? 0),
       0,
     ),
   )
@@ -187,6 +196,42 @@ const triples = {
   Ankle: [1, 2, 3],
   Elbow: [4, 5, 6],
 }
-export function limited(scores: number[] | null, joint: keyof typeof triples, side: number) {
-  return !scores || triples[joint].some((i) => scores[2 * i + side] < 0.5)
+// Keep the original detector scores for inspection. Only use unmasked
+// observations when choosing the primary side or highlighting evidence.
+export function visibleScores(frame: { visibility: number[] | null; occluded?: boolean[] }) {
+  const { visibility, occluded } = frame
+  return visibility && occluded ? visibility.map((v, i) => (occluded[i] ? 0 : v)) : visibility
+}
+
+export function limited(
+  scores: number[] | null,
+  joint: keyof typeof triples,
+  side: number,
+  occluded?: boolean[],
+) {
+  return (
+    !scores || triples[joint].some((i) => occluded?.[2 * i + side] || scores[2 * i + side] < 0.5)
+  )
+}
+
+// This is a display consistency check, not a claim about actual hand contact.
+// A release, a bad plate fit and an erroneous wrist can all cause the same gap.
+export function gripGap(wrist: Vector3, bar: Vector3) {
+  return Math.hypot(wrist.y - bar.y, wrist.z - bar.z)
+}
+
+export function gripUnresolved(wrist: Vector3, bar: Vector3) {
+  return gripGap(wrist, bar) > 0.13 || Math.abs(wrist.x - bar.x) > 0.69
+}
+
+type Frame = Recording['frames'][number]
+export function uncertainGrip(frame: Frame, side: number) {
+  return !!frame.plate && gripUnresolved(frame.pose.limbs[side].wrist, frame.pose.bar)
+}
+
+export function limitedAngle(frame: Frame, joint: keyof typeof triples, side: number) {
+  return (
+    limited(frame.visibility, joint, side, frame.occluded) ||
+    (joint === 'Elbow' && (frame.inferredArm === side || uncertainGrip(frame, side)))
+  )
 }

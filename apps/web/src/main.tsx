@@ -35,7 +35,7 @@ import {
   phases,
   phaseAt,
 } from './motion'
-import { limited, loadClips, type Recording } from './recording'
+import { limitedAngle, uncertainGrip, visibleScores, loadClips, type Recording } from './recording'
 import { Analysis } from './Analysis'
 import { BodyControls, readProfile } from './BodyControls'
 import { fitTrack } from './calibration'
@@ -263,9 +263,8 @@ function Player({
     const poses = Array.from({ length: 121 }, (_, i) => reference.at((i * duration) / 120))
     return joints.map((j) => poses.map((p) => (p ? angle(p, j, side) : null)))
   }, [reference, duration, side])
-  const uncertain = (name: Joint) =>
-    frame &&
-    (limited(frame.visibility, name, side) || (name === 'Elbow' && frame.inferredArm === side))
+  const uncertain = (name: Joint) => frame && limitedAngle(frame, name, side)
+  const gripWarning = frame && [0, 1].some((i) => uncertainGrip(frame, i))
   const limitedComparison = (name: Joint) =>
     uncertain(name) || (frame && reference?.limited(frame.time, name, side))
   const curves = useMemo(
@@ -460,7 +459,7 @@ function Player({
                 sampleReference={!choice}
                 tracked={!!frame?.plate}
                 inferredArm={frame?.inferredArm}
-                evidence={frame?.visibility}
+                evidence={frame ? visibleScores(frame) : undefined}
                 onRotate={rotate}
               />
             </div>
@@ -500,6 +499,14 @@ function Player({
             )}
             {frame && clip && (
               <Evidence
+                csv={
+                  wholeSet
+                    ? undefined
+                    : {
+                        frames: clip.frames,
+                        mode: !fitted ? 'raw' : imageAvailable && useImage ? 'image' : 'fitted',
+                      }
+                }
                 imageAvailable={imageAvailable}
                 useImage={useImage && fitted}
                 setImage={(enabled) => {
@@ -521,15 +528,21 @@ function Player({
               {frame ? (
                 <>
                   <i
-                    className={uncertain(joint) || frame.inferredArm !== undefined ? 'warn' : ''}
+                    className={
+                      gripWarning || uncertain(joint) || frame.inferredArm !== undefined
+                        ? 'warn'
+                        : ''
+                    }
                   />
                   {!frame.visibility
                     ? 'Gap filled'
-                    : frame.inferredArm !== undefined
-                      ? (frame.inferredArm === 0 ? 'Right' : 'Left') + ' arm inferred'
-                      : uncertain(joint)
-                        ? joint + ' · Limited visibility'
-                        : '3D estimate'}
+                    : gripWarning
+                      ? 'Grip uncertain'
+                      : frame.inferredArm !== undefined
+                        ? (frame.inferredArm === 0 ? 'Right' : 'Left') + ' arm inferred'
+                        : uncertain(joint)
+                          ? joint + ' · Limited visibility'
+                          : '3D estimate'}
                 </>
               ) : (
                 <>

@@ -170,3 +170,19 @@ test('the image reconstruction remains opt-in when fitting arm motion', () => {
   assert.ok(Math.abs(angle(regular.at(0), 'Knee') - angle(image.at(0), 'Knee')) > 10)
   assert.equal(JSON.stringify(track.frames), before)
 })
+
+test('likely occlusion prevents strong hidden detections from anchoring the grip', () => {
+  for (const side of [0, 1]) {
+    const track = sideView(side)
+    for (const f of track.frames) {
+      f.visibility.fill(0.9)
+      f.occluded = Array(14).fill(false)
+      f.occluded[10 + side] = f.occluded[12 + side] = true
+    }
+    const result = fitTrack(track, {})
+    assert.equal(result.frames[2].inferredArm, side)
+    assert.equal(result.frames[2].visibility[12 + side], 0.9)
+    for (const f of track.frames) f.occluded.fill(true)
+    assert.equal(fitTrack(track, {}).frames[2].inferredArm, undefined)
+  }
+})

@@ -73,3 +73,23 @@ test('preserves scores while exporting geometric occlusion separately', () => {
   assert.equal(get('hip_right_limited'), '1')
   assert.equal(absent[names.indexOf('hip_right_occluded')], '')
 })
+
+test('reports fitted coordinates and flags the unsupported grip on its own side only', () => {
+  const clip = fitTrack(fixture(), { height: 190 })
+  const f = clip.frames[0]
+  const bar = f.pose.bar
+  f.pose.limbs[0].wrist.copy(bar).addScalar(0.2)
+  f.pose.limbs[1].wrist.copy(bar)
+  const [h, r, missing] = repCsv({ frames: clip.frames, mode: 'fitted' })
+    .split('\r\n')
+    .map((row) => row.split(','))
+  const get = (k) => r[h.indexOf(k)]
+  assert.equal(get('bar_y_m'), String(Number(bar.y.toFixed(4))))
+  assert.notEqual(get('bar_y_m'), '2')
+  assert.equal(get('right_wrist_gap_m'), '0.2828')
+  assert.equal(get('right_grip_uncertain'), '1')
+  assert.equal(get('left_grip_uncertain'), '0')
+  assert.equal(get('elbow_right_limited'), '1')
+  assert.equal(get('elbow_left_limited'), '0')
+  assert.equal(missing[h.indexOf('left_wrist_gap_m')], '')
+})

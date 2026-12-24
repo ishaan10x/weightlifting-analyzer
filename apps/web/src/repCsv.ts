@@ -1,5 +1,5 @@
 import { angle, joints } from './motion.ts'
-import { limited, type Recording } from './recording.ts'
+import { gripGap, limitedAngle, uncertainGrip, type Recording } from './recording.ts'
 
 type Frame = Recording['frames'][number]
 export type CsvSelection = { frames: Frame[]; mode: 'raw' | 'fitted' | 'image' }
@@ -34,6 +34,7 @@ export function repCsv({ frames, mode }: CsvSelection) {
   )
   for (const joint of scoreJoints)
     for (const side of sides) headers.push(joint + '_' + side + '_occluded')
+  for (const side of sides) headers.push(side + '_wrist_gap_m', side + '_grip_uncertain')
   const rows = frames.map((frame) => {
     const row = [
       number(frame.index),
@@ -42,9 +43,7 @@ export function repCsv({ frames, mode }: CsvSelection) {
     ]
     for (const joint of joints)
       for (const side of [0, 1]) {
-        const weak =
-          limited(frame.visibility, joint, side, frame.occluded) ||
-          (joint === 'Elbow' && frame.inferredArm === side)
+        const weak = limitedAngle(frame, joint, side)
         row.push(number(angle(frame.pose, joint, side)), weak ? '1' : '0')
       }
     row.push(
@@ -58,9 +57,9 @@ export function repCsv({ frames, mode }: CsvSelection) {
       p?.source && sources.has(p.source) ? p.source : '',
       p ? (p.interpolated ? '1' : '0') : '',
       number(p?.score),
-      number(p?.center[0]),
-      number(p?.center[1]),
-      number(p?.center[2]),
+      number(p && frame.pose.bar.x),
+      number(p && frame.pose.bar.y),
+      number(p && frame.pose.bar.z),
       number(p?.pixel[0]),
       number(p?.pixel[1]),
       number(p?.secondaryPixel?.[0]),
@@ -70,6 +69,11 @@ export function repCsv({ frames, mode }: CsvSelection) {
       const hidden = frame.occluded?.[i]
       row.push(hidden === undefined ? '' : hidden ? '1' : '0')
     }
+    for (const side of [0, 1])
+      row.push(
+        number(p && gripGap(frame.pose.limbs[side].wrist, frame.pose.bar)),
+        p ? (uncertainGrip(frame, side) ? '1' : '0') : '',
+      )
     return row.join(',')
   })
   return [headers.join(','), ...rows].join('\r\n') + '\r\n'

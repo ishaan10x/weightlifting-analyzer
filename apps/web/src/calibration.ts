@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 as V } from 'three'
 import type { Pose } from './motion.ts'
-import type { Recording } from './recording.ts'
+import { visibleScores, type Recording } from './recording.ts'
 
 export const fields = {
   height: ['Standing height', 90, 250],
@@ -102,7 +102,12 @@ function armSupport(track: Track, index: number, side: number) {
   const values = track.frames
     .slice(Math.max(0, index - 2), index + 3)
     .filter((f) => f.visibility && Math.abs(current.time - f.time) < 0.1)
-    .map((f) => 0.5 * (f.visibility![10 + side] + f.visibility![12 + side]))
+    .map((f) => {
+      // A high detector score behind the athlete or a plate should not
+      // make that arm the anchor for the other hand.
+      const evidence = visibleScores(f)!
+      return 0.5 * (evidence[10 + side] + evidence[12 + side])
+    })
   return values.length ? median(values) : 0
 }
 
@@ -242,7 +247,7 @@ export function fitTrack(input: Track, profile: Profile, useImage = false) {
           const offset = clamp(distance - l.shoulder.distanceTo(l.wrist), 0, 0.32 * size('forearm'))
           if (distance > offset) goal.lerp(l.shoulder, offset / distance)
         }
-        const visibility = frame.visibility?.[12 + j] ?? 0
+        const visibility = frame.occluded?.[12 + j] ? 0 : (frame.visibility?.[12 + j] ?? 0)
         const strength = frame.plate
           ? frame.plate.interpolated
             ? 0.78

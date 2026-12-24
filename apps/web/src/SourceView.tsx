@@ -134,7 +134,9 @@ export function SourceView({ clip, frame, images, layers, step, pause }: Props) 
               </button>
               {controls}
             </div>
-            {joints && <p>2D detector observations · amber indicates lower visibility.</p>}
+            {joints && (
+              <p>2D detector observations · amber indicates weak evidence or likely occlusion.</p>
+            )}
           </>
         )}
       </dialog>

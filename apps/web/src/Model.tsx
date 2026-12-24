@@ -1,3 +1,4 @@
+import { gripUnresolved } from './recording'
 import { useMemo } from 'react'
 import {
   CanvasTexture,
@@ -191,7 +192,7 @@ function AngleGuide({ pose, joint, side }: { pose: Pose; joint: Joint; side: num
 function Grip({ wrist, bar, bones }: { wrist: V; bar: V; bones: boolean }) {
   const palm = bar.clone().setX(wrist.x)
   const gap = palm.distanceTo(wrist)
-  if (gap < 0.015 || gap > 0.13 || Math.abs(wrist.x - bar.x) > 0.69) return null
+  if (gap < 0.015 || gripUnresolved(wrist, bar)) return null
   return (
     <>
       <Link a={wrist} b={palm} shape="bone" r={bones ? 0.018 : 0.038} trim={0} />

@@ -4,7 +4,7 @@ type Track = NonNullable<Recording['comparison']>
 type Frame = Recording['frames'][number]
 
 export function observationIndex(side: number, joint: number) {
-  // Observations are grouped by side. Visibility is interleaved and includes toes.
+  // Both arrays alternate right and left. Visibility also includes toes.
   return (joint < 3 ? joint : joint + 1) * 2 + side
 }
 
@@ -69,11 +69,17 @@ export function drawSource(
     if (secondaryPixel) marker(secondaryPixel, 7)
   }
   if (showJoints && frame.observations) {
-    const points = frame.observations.map(([u, v]) => [u * w, v * h] as const)
+    // Draw right and left chains separately, preserving the detector order on disk.
+    const observations = frame.observations
+    const points = [0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9, 11].map((i) => {
+      const [u, v] = observations[i]
+      return [u * w, v * h] as const
+    })
     const strong = (i: number) => {
       const side = Math.floor(i / 6),
         joint = i % 6
-      return (frame.visibility?.[observationIndex(side, joint)] ?? 0) >= 0.6
+      const index = observationIndex(side, joint)
+      return !frame.occluded?.[index] && (frame.visibility?.[index] ?? 0) >= 0.5
     }
     const links = [
       [0, 1],

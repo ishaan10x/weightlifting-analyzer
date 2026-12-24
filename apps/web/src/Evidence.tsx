@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
-import type { Recording } from './recording'
+import { uncertainGrip, type Recording } from './recording'
 import { downloadRepCsv, type CsvSelection } from './repCsv'
 import './evidenceCsv.css'
 
@@ -115,6 +115,13 @@ export function Evidence({
         {frame.occluded?.some(Boolean) && (
           <p className="evidenceOcclusionLegend">
             ○ Likely hidden from this camera · estimated from body and plate geometry
+          </p>
+        )}
+        {[0, 1].some((i) => uncertainGrip(frame, i)) && (
+          <p className="weak">
+            Grip uncertain ·{' '}
+            {['Right', 'Left'].filter((_, i) => uncertainGrip(frame, i)).join(' and ')} wrist
+            estimate outside the grip range. This can also happen during a release.
           </p>
         )}
         {frame.inferredArm !== undefined && (

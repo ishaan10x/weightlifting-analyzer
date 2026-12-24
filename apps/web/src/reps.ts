@@ -1,5 +1,5 @@
 import { measurements } from './calibration.ts'
-import type { Recording } from './recording.ts'
+import { visibleScores, type Recording } from './recording.ts'
 import { detectEvents, type Marks, validMarks } from './reference.ts'
 
 type Track = NonNullable<Recording['comparison']>
@@ -22,7 +22,7 @@ function sliceTrack(track: Track, start: number, end: number): Track {
   const missing = frames.filter((f) => !f.visibility).length
   const support = [0, 0]
   for (const f of frames) {
-    f.visibility?.forEach((v, i) => (support[i % 2] += v))
+    visibleScores(f)?.forEach((v, i) => (support[i % 2] += v))
   }
   return {
     ...track,

@@ -117,3 +117,20 @@ test('optional video evidence is validated, complete and independent of raw pose
     )
   }
 })
+
+test('estimated occlusion limits dependent angles without changing the detector evidence', () => {
+  const hidden = Array.from({ length: 14 }, (_, i) => i === 13)
+  const frames = [frame(0, 0), frame(1, 0.03)].map((f) => ({ ...f, occluded: hidden }))
+  const motion = { version: 1, fps: 30, frames }
+  const clip = recording('right', motion)
+  assert.equal(clip.side, 0)
+  const f = clip.frames[0]
+  assert.equal(f.visibility[13], 0.8)
+  assert.ok(limited(f.visibility, 'Elbow', 1, f.occluded))
+  assert.ok(!limited(f.visibility, 'Elbow', 0, f.occluded))
+  assert.ok(!limited(f.visibility, 'Knee', 1, f.occluded))
+  for (const occluded of [[], Array(14).fill(1), null])
+    assert.throws(() =>
+      recording('bad', { ...motion, frames: [{ ...frames[0], occluded }, frames[1]] }),
+    )
+})
