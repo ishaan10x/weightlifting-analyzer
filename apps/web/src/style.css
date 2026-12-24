@@ -1302,3 +1302,51 @@ kbd {
     max-width: 55%;
   }
 }
+
+/* Keep reconstruction controls together as optional solver modes appear. */
+.fitRail {
+  position: absolute;
+  top: 84px;
+  left: 2.4%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fitRail .fitControls,
+.fitRail .scoresButton {
+  position: static;
+}
+.tools button[aria-pressed='true'] {
+  color: var(--accent);
+  background: #323d27;
+}
+@media (max-width: 920px) {
+  .fitRail {
+    top: 72px;
+  }
+}
+@media (max-width: 730px) {
+  .fitRail {
+    top: 62px;
+    gap: 4px;
+  }
+  .fitRail button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 395px) {
+  .fitRail button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .fitRail .bodyButton svg {
+    display: none;
+  }
+}
+.metrics button[data-limited='true'] strong {
+  font-size: 0.96rem;
+  color: #a9b3bd;
+}
+.metrics button[data-limited='true'] svg {
+  opacity: 0.5;
+}

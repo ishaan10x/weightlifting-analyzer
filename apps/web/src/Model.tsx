@@ -205,14 +205,24 @@ function AngleGuide({ pose, joint, side }: { pose: Pose; joint: Joint; side: num
 }
 
 // Draw a schematic hand only if the wrist can plausibly reach the shaft.
-function Grip({ wrist, bar, bones }: { wrist: V; bar: V; bones: boolean }) {
+function Grip({
+  wrist,
+  bar,
+  bones,
+  opacity,
+}: {
+  wrist: V
+  bar: V
+  bones: boolean
+  opacity: number
+}) {
   const palm = bar.clone().setX(wrist.x)
   const gap = palm.distanceTo(wrist)
   if (gap < 0.015 || gripUnresolved(wrist, bar)) return null
   return (
     <>
-      <Link a={wrist} b={palm} shape="bone" r={bones ? 0.018 : 0.038} trim={0} />
-      <Ball at={palm} r={bones ? 0.025 : 0.041} color={bones ? lime : ivory} />
+      <Link opacity={opacity} a={wrist} b={palm} shape="bone" r={bones ? 0.018 : 0.038} trim={0} />
+      <Ball opacity={opacity} at={palm} r={bones ? 0.025 : 0.041} color={bones ? lime : ivory} />
     </>
   )
 }
@@ -235,7 +245,8 @@ export function Model({
   selected: Joint | null
 }) {
   const { center, chest, bar, tilt, limbs } = pose
-  const strength = (side: number, joint: number) => evidence?.[2 * joint + side] ?? 1
+  const strength = (side: number, joint: number) =>
+    evidence === null ? 0 : (evidence?.[2 * joint + side] ?? 1)
   const opacity = (side: number, joint: number) => (strength(side, joint) < 0.5 ? 0.38 : 1)
   const neck = chest
     .clone()
@@ -303,7 +314,7 @@ export function Model({
             shape={bones ? 'bone' : 'forearm'}
             opacity={Math.min(opacity(i, 5), opacity(i, 6))}
           />
-          {barbell && <Grip {...{ wrist, bar, bones }} />}
+          {barbell && <Grip opacity={opacity(i, 6)} {...{ wrist, bar, bones }} />}
           {[hip, knee, ankle, shoulder, elbow, wrist].map((at, j) => (
             <Ball
               key={j}

@@ -15,6 +15,10 @@ type RawFrame = {
   plate?: Plate
   occluded?: boolean[]
   observations?: [number, number][]
+  unifiedFit?: Record<keyof Limb, Point>[]
+  unifiedBar?: Point
+  unifiedSwaps?: boolean[]
+  unifiedOccluded?: boolean[]
   imageFit?: Record<keyof Limb, Point>[]
   index: number
   time: number
@@ -25,6 +29,7 @@ type Track = {
   version: number
   fps: number
   frames: RawFrame[]
+  floorProjection?: number[][]
   model?: string
 }
 type MotionFile = Track & { title?: string; comparison?: Track }
@@ -40,6 +45,12 @@ function validLimbs(v: RawFrame['limbs']) {
     v.every((l) =>
       keys.every((k) => Array.isArray(l?.[k]) && l[k].length === 3 && l[k].every(Number.isFinite)),
     )
+  )
+}
+
+function mask(value: unknown, length: number) {
+  return (
+    Array.isArray(value) && value.length === length && value.every((v) => typeof v === 'boolean')
   )
 }
 
@@ -62,6 +73,14 @@ function validate(f: RawFrame) {
     f.index < 0 ||
     !Number.isFinite(f.time) ||
     !validLimbs(f.limbs) ||
+    (f.unifiedFit !== undefined && !validLimbs(f.unifiedFit)) ||
+    (f.unifiedBar !== undefined &&
+      (!f.plate ||
+        !Array.isArray(f.unifiedBar) ||
+        f.unifiedBar.length !== 3 ||
+        !f.unifiedBar.every(Number.isFinite))) ||
+    (f.unifiedSwaps !== undefined && !mask(f.unifiedSwaps, 6)) ||
+    (f.unifiedOccluded !== undefined && !mask(f.unifiedOccluded, 14)) ||
     (f.imageFit !== undefined && !validLimbs(f.imageFit)) ||
     (f.occluded !== undefined &&
       (!Array.isArray(f.occluded) ||
@@ -101,12 +120,38 @@ function track(name: string, data: Track, base: string) {
   data.frames.forEach(validate)
   if (data.frames.some((f) => !!f.imageFit !== !!data.frames[0].imageFit))
     throw Error('Incomplete image fit')
+  const matrix = data.floorProjection
+  if (
+    matrix !== undefined &&
+    (!Array.isArray(matrix) ||
+      matrix.length !== 3 ||
+      !matrix.every((row) => Array.isArray(row) && row.length === 3 && row.every(Number.isFinite)))
+  )
+    throw Error('Invalid floor projection')
+  if (
+    data.frames.some(
+      (f) =>
+        !!f.unifiedFit !== !!data.frames[0].unifiedFit ||
+        (!!f.unifiedFit && !!f.plate !== !!f.unifiedBar) ||
+        (!f.unifiedFit && !!(f.unifiedSwaps || f.unifiedOccluded || f.unifiedBar)),
+    )
+  )
+    throw Error('Incomplete unified fit')
   const offset = data.frames[0].time
   const frames = data.frames.map((f) => ({
     time: f.time - offset,
     index: f.index,
     pose: toPose(f),
     imagePose: f.imageFit ? toPose({ ...f, limbs: f.imageFit }) : undefined,
+    unifiedPose: f.unifiedFit
+      ? toPose({
+          ...f,
+          limbs: f.unifiedFit,
+          plate: f.plate && f.unifiedBar ? { ...f.plate, center: f.unifiedBar } : undefined,
+        })
+      : undefined,
+    unifiedSwaps: f.unifiedSwaps,
+    unifiedOccluded: f.unifiedOccluded,
     observations: f.observations,
     occluded: f.occluded,
     inferredArm: undefined as number | undefined,
@@ -144,6 +189,7 @@ function track(name: string, data: Track, base: string) {
   )
   return {
     name,
+    floorProjection: matrix,
     model: data.model ?? 'MediaPipe',
     frames,
     duration,

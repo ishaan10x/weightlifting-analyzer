@@ -3,6 +3,7 @@ import { useCallback, useMemo, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
+  Grid2X2,
   Box,
   Bone,
   ChevronDown,
@@ -38,7 +39,7 @@ import {
 import { limitedAngle, uncertainGrip, visibleScores, loadClips, type Recording } from './recording'
 import { Analysis } from './Analysis'
 import { BodyControls, readProfile } from './BodyControls'
-import { fitTrack } from './calibration'
+import { fitTrack, unifiedTrack } from './calibration'
 import { Evidence } from './Evidence'
 import { detectEvents, makeReference, type Marks } from './reference'
 import { Timing, readTiming } from './Timing'
@@ -208,13 +209,25 @@ function Player({
   const wholeSet = selected === null && reps.length > 1
   const [profile, setProfile] = useState(() => readProfile(primary?.name ?? ''))
   const [fitted, setFitted] = useState(
-    () => !!primary?.frames.some((f) => f.plate) || !!Object.keys(profile).length,
+    () =>
+      !!primary?.frames[0]?.unifiedPose ||
+      !!primary?.frames.some((f) => f.plate) ||
+      !!Object.keys(profile).length,
   )
+  const [grid, setGrid] = useState(false)
+  const [useUnified, setUnified] = useState(true)
+  const unifiedAvailable = !!raw?.frames[0]?.unifiedPose
+  const unified = fitted && unifiedAvailable && useUnified
   const [useImage, setImage] = useState(false)
   const imageAvailable = !!raw?.frames[0]?.imagePose
   const clip = useMemo(
-    () => (raw && fitted ? fitTrack(raw, profile, useImage) : raw),
-    [raw, profile, fitted, useImage],
+    () =>
+      raw && fitted
+        ? unified
+          ? unifiedTrack(raw, profile)
+          : fitTrack(raw, profile, useImage)
+        : raw,
+    [raw, profile, fitted, useImage, unified],
   )
   const [savedMarks, updateMarks] = useState<Marks | null>(() =>
     primary ? readTiming(primary) : null,
@@ -233,13 +246,18 @@ function Player({
       const source = resolveRecordedReference(clips, choice, readTiming)
       if (source) {
         const other = fitted
-          ? { ...source.clip, ...fitTrack(source.clip, readProfile(source.clip.name), useImage) }
+          ? {
+              ...source.clip,
+              ...(unified
+                ? unifiedTrack(source.clip, readProfile(source.clip.name))
+                : fitTrack(source.clip, readProfile(source.clip.name), useImage)),
+            }
           : source.clip
         return makeRecordedReference(clip, marks, other, source.marks)
       }
     }
     return { ...makeReference(clip, marks), limited: () => false, reason: null }
-  }, [showRef, clip, marks, wholeSet, choice, clips, fitted, useImage])
+  }, [showRef, clip, marks, wholeSet, choice, clips, fitted, useImage, unified])
   const barTrack = useMemo(
     () =>
       clip?.frames.some((f) => f.plate)
@@ -264,6 +282,8 @@ function Player({
     return joints.map((j) => poses.map((p) => (p ? angle(p, j, side) : null)))
   }, [reference, duration, side])
   const uncertain = (name: Joint) => frame && limitedAngle(frame, name, side)
+  const hiddenArm =
+    frame && [0, 1].find((i) => frame.occluded?.[10 + i] && frame.occluded?.[12 + i])
   const gripWarning = frame && [0, 1].some((i) => uncertainGrip(frame, i))
   const limitedComparison = (name: Joint) =>
     uncertain(name) || (frame && reference?.limited(frame.time, name, side))
@@ -443,12 +463,14 @@ function Player({
           <section className="stage panel" aria-label="3D snatch viewer">
             {frame && source && images && clip && (
               <SourceView
+                floorProjection={grid ? clip.floorProjection : undefined}
                 {...{ clip, frame, images, layers, step }}
                 pause={() => setPlaying(false)}
               />
             )}
             <div className="canvas">
               <Scene
+                grid={grid}
                 {...{ pose, joint, request, side, barTrack }}
                 layers={{
                   ...layers,
@@ -470,7 +492,11 @@ function Player({
                   <Box size={14} />{' '}
                   {clip
                     ? clip.model +
-                      (useImage && imageAvailable && fitted ? ' · Image fit' : ' · 3D estimate')
+                      (unified
+                        ? ' · Unified fit'
+                        : useImage && imageAvailable && fitted
+                          ? ' · Image fit'
+                          : ' · 3D estimate')
                     : 'Sample motion'}
                 </span>
               </div>
@@ -487,40 +513,61 @@ function Player({
                 ))}
               </div>
             </div>
-            {raw && (
-              <BodyControls
-                clip={raw}
-                profile={profile}
-                apply={setProfile}
-                fitted={fitted}
-                select={setFitted}
-                pause={() => setPlaying(false)}
-              />
-            )}
-            {frame && clip && (
-              <Evidence
-                csv={
-                  wholeSet
-                    ? undefined
-                    : {
-                        frames: clip.frames,
-                        mode: !fitted ? 'raw' : imageAvailable && useImage ? 'image' : 'fitted',
-                      }
-                }
-                imageAvailable={imageAvailable}
-                useImage={useImage && fitted}
-                setImage={(enabled) => {
-                  if (enabled) setFitted(true)
-                  setImage(enabled)
-                }}
-                frame={frame}
-                model={clip.model}
-                pause={() => setPlaying(false)}
-                step={step}
-                first={frame === clip.frames[0]}
-                last={frame === clip.frames[clip.frames.length - 1]}
-              />
-            )}
+            <div className="fitRail">
+              {raw && (
+                <BodyControls
+                  unified={unified}
+                  onUnified={
+                    unifiedAvailable
+                      ? () => {
+                          setFitted(true)
+                          setUnified(true)
+                        }
+                      : undefined
+                  }
+                  clip={raw}
+                  profile={profile}
+                  apply={setProfile}
+                  fitted={fitted}
+                  select={(enabled) => {
+                    setFitted(enabled)
+                    setUnified(false)
+                  }}
+                  pause={() => setPlaying(false)}
+                />
+              )}
+              {frame && clip && (
+                <Evidence
+                  csv={
+                    wholeSet
+                      ? undefined
+                      : {
+                          frames: clip.frames,
+                          mode: !fitted
+                            ? 'raw'
+                            : unified
+                              ? 'unified'
+                              : imageAvailable && useImage
+                                ? 'image'
+                                : 'fitted',
+                        }
+                  }
+                  unified={unified}
+                  imageAvailable={imageAvailable && !unified}
+                  useImage={useImage && fitted}
+                  setImage={(enabled) => {
+                    if (enabled) setFitted(true)
+                    setImage(enabled)
+                  }}
+                  frame={frame}
+                  model={clip.model}
+                  pause={() => setPlaying(false)}
+                  step={step}
+                  first={frame === clip.frames[0]}
+                  last={frame === clip.frames[clip.frames.length - 1]}
+                />
+              )}
+            </div>
             {choice && reference && !ghost && (
               <div className="compareNote">{reference.reason ?? 'Outside shared lift phases'}</div>
             )}
@@ -529,7 +576,10 @@ function Player({
                 <>
                   <i
                     className={
-                      gripWarning || uncertain(joint) || frame.inferredArm !== undefined
+                      hiddenArm !== undefined ||
+                      gripWarning ||
+                      uncertain(joint) ||
+                      frame.inferredArm !== undefined
                         ? 'warn'
                         : ''
                     }
@@ -540,9 +590,11 @@ function Player({
                       ? 'Grip uncertain'
                       : frame.inferredArm !== undefined
                         ? (frame.inferredArm === 0 ? 'Right' : 'Left') + ' arm inferred'
-                        : uncertain(joint)
-                          ? joint + ' · Limited visibility'
-                          : '3D estimate'}
+                        : hiddenArm !== undefined
+                          ? (hiddenArm === 0 ? 'Right' : 'Left') + ' arm likely hidden'
+                          : uncertain(joint)
+                            ? joint + ' · Limited visibility'
+                            : '3D estimate'}
                 </>
               ) : (
                 <>
@@ -552,6 +604,14 @@ function Player({
               )}
             </div>
             <div className="tools">
+              <button
+                title="Estimated floor grid · 0.5 m"
+                aria-label="Floor grid"
+                aria-pressed={grid}
+                onClick={() => setGrid(!grid)}
+              >
+                <Grid2X2 />
+              </button>
               <button title="Zoom in" onClick={() => setRequest({ ...request, action: 'in' })}>
                 <Plus />
               </button>
@@ -603,6 +663,7 @@ function Player({
                       ? 'Estimated with limited image evidence or a grip constraint'
                       : undefined
                   }
+                  data-limited={!!uncertain(name)}
                   aria-pressed={layers.guides && joint === name}
                   onClick={() => {
                     setJoint(name)

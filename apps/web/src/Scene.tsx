@@ -80,7 +80,7 @@ function metricGrid(ctx: CanvasRenderingContext2D, size: number) {
   fade.addColorStop(1, '#d1e6ec00')
   ctx.strokeStyle = fade
   for (const major of [false, true]) {
-    ctx.globalAlpha = major ? 0.35 : 0.17
+    ctx.globalAlpha = major ? 0.49 : 0.26
     ctx.lineWidth = major ? 3 : 2
     ctx.beginPath()
     for (let i = -floorWidth + 1; i < floorWidth; i++) {
@@ -168,7 +168,7 @@ function Floor({ pose, metric }: { pose: Pose; metric: boolean }) {
         <meshBasicMaterial transparent depthWrite={false} opacity={0.69} map={shadow} />
       </mesh>
       {pose.limbs.map(({ ankle }, i) => (
-        <mesh rotation-x={-Math.PI / 2} position={[ankle.x, 0.002, 0.07]} key={i}>
+        <mesh rotation-x={-Math.PI / 2} position={[ankle.x, 0.002, ankle.z + 0.07]} key={i}>
           <planeGeometry args={[0.45, 0.6]} />
           <meshBasicMaterial transparent depthWrite={false} map={shadow} />
         </mesh>

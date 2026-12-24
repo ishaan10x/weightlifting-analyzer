@@ -181,7 +181,7 @@ function inferGrip(
   return side
 }
 
-export function fitTrack(input: Track, profile: Profile, useImage = false) {
+export function fitTrack(input: Track, profile: Profile, useImage = false, solveGrip = true) {
   const track =
     useImage && input.frames.every((f) => f.imagePose)
       ? { ...input, frames: input.frames.map((f) => ({ ...f, pose: f.imagePose! })) }
@@ -218,7 +218,7 @@ export function fitTrack(input: Track, profile: Profile, useImage = false) {
     const gap = bar.distanceTo(midpoint(limbs[0].wrist, limbs[1].wrist)) / scale
     const spanError = Math.abs(limbs[0].wrist.distanceTo(limbs[1].wrist) - grip) / scale
     const contact = clamp((0.65 - gap) / 0.22, 0, 1) * clamp((0.7 - spanError) / 0.28, 0, 1)
-    if ((frame.plate || profile.grip) && contact > 0 && grip > 0.2) {
+    if (solveGrip && (frame.plate || profile.grip) && contact > 0 && grip > 0.2) {
       limbs.forEach((l, j) => {
         const goal = bar.clone()
         goal.x += grip * (j ? 0.5 : -0.5)
@@ -256,7 +256,9 @@ export function fitTrack(input: Track, profile: Profile, useImage = false) {
         guideArm(l, goal, strength * contact)
       })
     }
-    const inferredArm = inferGrip(track, index, limbs, bar, grip, !!profile.grip, scale)
+    const inferredArm = solveGrip
+      ? inferGrip(track, index, limbs, bar, grip, !!profile.grip, scale)
+      : frame.inferredArm
     const pose: Pose = { center, chest, limbs, bar, tilt: p.tilt }
     return { ...frame, pose, inferredArm }
   })
@@ -264,5 +266,39 @@ export function fitTrack(input: Track, profile: Profile, useImage = false) {
     ...track,
     frames,
     at: (time: number) => frames[track.nearest(time)].pose,
+  }
+}
+
+// Reassign observations and their scores together only for the solved view.
+// The upstream poses and detector values remain available for inspection.
+export function unifiedTrack(input: Track, profile: Profile): Track {
+  if (!input.frames.every((f) => f.unifiedPose)) return fitTrack(input, profile)
+  const frames = input.frames.map((f) => {
+    const pose = f.unifiedPose!
+    const exchange = <T>(values: T[]) =>
+      values.map((v, i) => {
+        const pair = Math.floor(i / 2)
+        const k = values.length === 14 && pair >= 3 ? pair - 1 : pair
+        if (values.length === 14 && pair === 3) return v
+        return f.unifiedSwaps?.[k] ? values[i ^ 1] : v
+      })
+    return {
+      ...f,
+      pose,
+      visibility: f.visibility && exchange(f.visibility),
+      observations: f.observations && exchange(f.observations),
+      occluded: f.unifiedOccluded ?? f.occluded,
+      plate: f.plate && { ...f.plate, center: pose.bar.toArray() },
+    }
+  })
+  const track = { ...input, frames, at: (time: number) => frames[input.nearest(time)].pose }
+  // The solver already enforces segment lengths and bar contact. Only
+  // retarget when the lifter explicitly overrides the estimated dimensions.
+  if (!Object.keys(profile).length) return track
+  const adjusted = fitTrack(track, profile, false, !!profile.grip)
+  const scale = profile.height ? profile.height / 100 / measurements(track).height : 1
+  return {
+    ...adjusted,
+    floorProjection: track.floorProjection?.map(([x, z, t]) => [x / scale, z / scale, t]),
   }
 }

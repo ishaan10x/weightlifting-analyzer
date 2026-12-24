@@ -186,3 +186,28 @@ test('likely occlusion prevents strong hidden detections from anchoring the grip
     assert.equal(fitTrack(track, {}).frames[2].inferredArm, undefined)
   }
 })
+
+test('unified fit reassigns score and image pairs without changing raw data or the camera origin', async () => {
+  const { unifiedTrack } = await import('../src/calibration.ts')
+  const raw = example({ center: [0, 1, 0], pixel: [225, 270], score: 0.8 })
+  raw.floorProjection = [
+    [1, 0, 0.5],
+    [0, 1, 0.5],
+    [0, 0, 1],
+  ]
+  for (const f of raw.frames) {
+    f.unifiedPose = { ...f.pose, bar: f.pose.bar.clone().setY(1.2) }
+    f.unifiedSwaps = [false, false, false, false, false, true]
+    f.observations = Array.from({ length: 12 }, (_, i) => [i / 12, 0])
+    f.visibility[12] = 0.2
+  }
+  const solved = unifiedTrack(raw, {})
+  assert.equal(solved.frames[0].visibility[13], 0.2)
+  assert.equal(solved.frames[0].observations[11][0], 10 / 12)
+  assert.equal(raw.frames[0].visibility[12], 0.2)
+  assert.equal(raw.frames[0].pose.bar.y, 1)
+  assert.equal(solved.at(0).bar.y, 1.2)
+  const resized = unifiedTrack(raw, { height: 200 })
+  near(resized.at(0).bar.y * resized.floorProjection[0][0], 1.2)
+  near(angle(resized.at(0), 'Elbow'), angle(solved.at(0), 'Elbow'))
+})

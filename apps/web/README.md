@@ -33,7 +33,15 @@ Model software and weights are installed separately. The research setup uses GVH
 
 ## Inspect a reconstruction
 
-Switch **Raw** and **Fitted** on a paused frame to compare the original joint positions with the adjusted skeleton. Both views use the same playback clock and plate observations. Raw preserves the upstream model's positions, including any preprocessing it applied. Fitted is selected initially for clips with plate observations or saved measurements.
+Try a fixed tripod around hip height, roughly 30–45° off the lifter's front. Keep the platform level, with both plates, feet and overhead clearance visible throughout. Avoid zooming or moving the camera. Other camera angles remain supported. The oblique view was a useful starting point in [a small comparison](VALIDATION.md), and the best view will depend on visibility.
+
+Switch views on a paused frame to compare the same instant.
+
+- **Raw** preserves the original reconstruction.
+- **Fitted** applies the previous proportional and grip corrections. Enable **Refine from video** under **2D scores** for the earlier image-based fit.
+- **Unified** uses the full sequence to estimate the stationary camera, skeleton, foot support and bar path together. This view opens by default when available. Faint limbs and muted angle values have weak evidence. The solver can reassign swapped side labels on a non-turning snatch. Inspect the original labels in Raw. Body profile overrides are applied after reconstruction.
+
+Turn on **Floor grid** by the zoom buttons. The half-metre cells stay fixed as the athlete moves. When camera calibration is available, the grid also appears on the source video. Expand the video and select two points on the platform to estimate their separation. A third point restarts the ruler. Use it only on the level floor. The grid extends mathematically beyond the visible platform. It cannot measure the height or depth of a hand or a raised bar. Scale comes from estimated body dimensions, so verify distances against a known mark before relying on them.
 
 Select **2D joints** on the source preview to see the detector output. Expand the video to inspect it while stepping frames. **2D scores** shows both sides. A hollow circle marks a joint likely hidden by a body segment or a plate. This estimate uses the fitted camera geometry. It can miss occlusions. When the camera fit is unreliable the check can abstain. The viewer preserves detector scores, discounts masked observations when choosing an arm to guide the grip, and suppresses affected reference differences.
 
@@ -59,6 +67,24 @@ Additional optional frame fields use the following conventions.
 - `occluded` has 14 boolean flags in the same order as visibility, including toe placeholders. Omit this field when geometry is unavailable. See `scripts/occlusion.py`.
 - `imageFit` holds two limbs with the same shape and coordinate system as `limbs`. Supply it on every frame or none. See `scripts/pose_fit.py`.
 - `plate.secondaryPixel` is an optional second plate in preview pixels. `plate.source` identifies a circle, rim or pair with `plate-circle`, `plate-rim` or `plate-pair`.
+
+### Include Unified in an external worker
+
+After creating the raw frames, occlusion flags and any plate observations, use the same pixel-space observation array as the plate tracker. The optional solver requires CPU PyTorch, NumPy, SciPy and OpenCV. The web app does not import these packages or any body models.
+
+```python
+from scripts.unified_fit import optimize_sequence
+
+result = optimize_sequence(frames, observations, (width, height), preview_width)
+if result is not None:
+    for frame, extra in zip(frames, result['frames']):
+        frame.update(extra)
+    motion['floorProjection'] = result['floorProjection']
+```
+
+Use monotone timestamps in seconds, a consistent world frame in metres, Y up, the floor at Y = 0, and the shaft roughly parallel to world X. The fixed camera uses a pinhole model with image-centred principal point. Set `stationary_lift=False` to disable label reassignment for turning motions. Missing plate data leaves the bar hidden. If there is too little evidence for a camera fit, omit the solved track.
+
+Each frame carries `unifiedFit`, plus `unifiedBar` when there is a plate. Optional `unifiedSwaps` has six booleans in observation pair order. `unifiedOccluded` overrides the raw mask after relabeling. The recording's 3×3 `floorProjection` multiplies column vector [X, Z, 1]. Divide the first two outputs by the third to obtain normalized source coordinates.
 
 ## Compare repetitions and recordings
 

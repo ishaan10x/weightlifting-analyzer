@@ -65,3 +65,32 @@ class FitTests(unittest.TestCase):
         for limbs in result:
             for l in limbs:
                 np.testing.assert_allclose(np.subtract(l['toe'],l['ankle']),[0,-.04,.15],atol=2e-5)
+
+
+class UnifiedTests(unittest.TestCase):
+    def test_shared_lengths_hidden_evidence_and_floor(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('Optional local optimizer requires torch')
+        from scripts.unified_fit import optimize_sequence
+        points, obs = fixture()
+        frames = []
+        for i, p in enumerate(points):
+            limbs = []
+            for side in range(2):
+                limb = dict(zip(JOINTS, p[side::2].tolist()))
+                limb['toe'] = (p[4+side] + [0,-.04,.12]).tolist()
+                limbs.append(limb)
+            frames.append(dict(time=i/30, limbs=limbs, occluded=[False]*12+[True,False]))
+        # The local model runs inference with gradients disabled.
+        with torch.no_grad():
+            obs[:, 10, :2] = [6000, 6000]
+            result = optimize_sequence(frames, obs, (640, 480), 640)
+        self.assertTrue(np.isfinite(result['floorProjection']).all())
+        self.assertNotIn('unifiedBar', result['frames'][0])
+        limbs = [f['unifiedFit'][0] for f in result['frames']]
+        lengths = [np.linalg.norm(np.subtract(l['wrist'],l['elbow'])) for l in limbs]
+        self.assertLess(np.ptp(lengths), .00004)
+        self.assertLess(np.max(np.abs([l['wrist'] for l in limbs])), 2)
+        self.assertIsNone(optimize_sequence(frames, obs*0, (640,480),640))

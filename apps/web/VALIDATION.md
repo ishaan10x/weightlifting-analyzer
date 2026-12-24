@@ -2,7 +2,21 @@
 
 This prototype estimates one lifter from a fixed camera. The source image, inferred skeleton and comparison figure represent different kinds of evidence. Accurate-looking hand contact alone does not validate an elbow angle.
 
-## Camera experiment
+## Unified fit comparison
+
+A quick development comparison used the same four rendered front and front-oblique recordings for all three fits. Two level views shared the same 60-frame sequence. Two tilted views each used 96 frames of the longer sequence. The table averages per-view mean absolute errors across both sides with equal camera weights. These views informed development and all depict the same synthetic athlete.
+
+| Method | Hip | Knee | Elbow |
+| --- | ---: | ---: | ---: |
+| Previous fitted | 12.53° | 7.78° | 17.59° |
+| Previous fitted with video refinement | 9.03° | 6.69° | 14.16° |
+| Unified | 8.38° | 7.01° | 12.61° |
+
+At 45° off front the unified errors were 3.79°, 2.86° and 11.42°. Straight on, they were 10.72°, 7.91° and 12.06°. In the head-on view the earlier video fit had 4.90° knee error. At −25° yaw and 19° elevation it also had lower elbow error, 10.77° versus 12.32°. On the side-view Lift 3 the new solver left two wrist estimates more than 13 cm from the shaft. The previous fits had zero. That gap measures agreement with the bar, not angular accuracy.
+
+For real footage we selected a front-oblique snatch and a straight-on pull and catch from the [Stanford Olympic Sports Dataset](https://vision.stanford.edu/Datasets/OlympicSports/). The straight-on take was trimmed before a camera zoom. These recordings lack measured 3D targets and are for visual review. All clips and model assets remain separate from the repository.
+
+## Earlier camera experiment
 
 A single rendered snatch was filmed virtually from eight additional fixed views. Each view contained 96 frames at 30 fps. No view angle was supplied to the estimator. A separate reference stored the known 3D joint centres. The worker ran on CPU with GVHMR and the same private model setup used by the viewer. The evaluation used the viewer's joint definitions and both sides.
 

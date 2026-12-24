@@ -2,7 +2,7 @@ import { angle, joints } from './motion.ts'
 import { gripGap, limitedAngle, uncertainGrip, type Recording } from './recording.ts'
 
 type Frame = Recording['frames'][number]
-export type CsvSelection = { frames: Frame[]; mode: 'raw' | 'fitted' | 'image' }
+export type CsvSelection = { frames: Frame[]; mode: 'raw' | 'fitted' | 'image' | 'unified' }
 
 const sides = ['right', 'left'] as const
 const scoreJoints = ['hip', 'knee', 'ankle', 'toe', 'shoulder', 'elbow', 'wrist']
@@ -39,7 +39,13 @@ export function repCsv({ frames, mode }: CsvSelection) {
     const row = [
       number(frame.index),
       number(frame.time),
-      mode === 'image' ? 'image' : mode === 'fitted' ? 'fitted' : 'raw',
+      mode === 'unified'
+        ? 'unified'
+        : mode === 'image'
+          ? 'image'
+          : mode === 'fitted'
+            ? 'fitted'
+            : 'raw',
     ]
     for (const joint of joints)
       for (const side of [0, 1]) {

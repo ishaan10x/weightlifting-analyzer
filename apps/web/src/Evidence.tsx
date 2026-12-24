@@ -8,6 +8,7 @@ type Frame = Recording['frames'][number]
 const joints = ['Hip', 'Knee', 'Ankle', 'Toe', 'Shoulder', 'Elbow', 'Wrist']
 
 export function Evidence({
+  unified,
   csv,
   imageAvailable,
   useImage,
@@ -19,6 +20,7 @@ export function Evidence({
   first,
   last,
 }: {
+  unified: boolean
   csv?: CsvSelection
   imageAvailable: boolean
   useImage: boolean
@@ -59,6 +61,17 @@ export function Evidence({
             <ChevronRight />
           </button>
         </div>
+        {unified && (
+          <p>
+            Unified uses one camera and level floor for the full clip. Distances use estimated body
+            scale. Hidden joints have less influence.
+          </p>
+        )}
+        {unified && frame.unifiedSwaps?.some(Boolean) && (
+          <p className="weak">
+            Left and right labels adjusted for this frame. Raw shows the detector labels.
+          </p>
+        )}
         {imageAvailable && (
           <label className="imageFitControl">
             <input
@@ -112,6 +125,14 @@ export function Evidence({
             ))}
           </tbody>
         </table>
+        {(frame.occluded?.some(Boolean) ||
+          !frame.visibility ||
+          frame.visibility.filter((v, i) => i !== 6 && i !== 7 && v < 0.5).length >= 3) && (
+          <p>
+            For a clearer view, try a level tripod 30–45° off front. Include both plates, the feet
+            and the overhead position.
+          </p>
+        )}
         {frame.occluded?.some(Boolean) && (
           <p className="evidenceOcclusionLegend">
             ○ Likely hidden from this camera · estimated from body and plate geometry

@@ -26,6 +26,8 @@ export function BodyControls({
   clip,
   profile,
   apply,
+  unified,
+  onUnified,
   fitted,
   select,
   pause,
@@ -33,6 +35,8 @@ export function BodyControls({
   clip: NonNullable<Recording['comparison']>
   profile: Profile
   apply: (p: Profile) => void
+  unified: boolean
+  onUnified?: () => void
   fitted: boolean
   select: (v: boolean) => void
   pause: () => void
@@ -71,7 +75,7 @@ export function BodyControls({
       stored = false
     }
     apply(p)
-    select(true)
+    if (!unified) select(true)
     if (stored) dialog.current?.close()
     else setMessage('Fit applied for this session. Browser storage is unavailable.')
   }
@@ -113,9 +117,18 @@ export function BodyControls({
           <button aria-pressed={!fitted} onClick={() => select(false)}>
             Raw
           </button>
-          <button aria-pressed={fitted} onClick={() => select(true)}>
+          <button aria-pressed={fitted && !unified} onClick={() => select(true)}>
             Fitted
           </button>
+          {onUnified && (
+            <button
+              aria-pressed={unified}
+              onClick={onUnified}
+              title="Fit the whole lift using one fixed camera, ground plane and bar observations"
+            >
+              Unified
+            </button>
+          )}
         </div>
         <button className="bodyButton" onClick={open}>
           <Ruler />
