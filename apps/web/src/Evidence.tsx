@@ -1,11 +1,14 @@
 import { useRef } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { Recording } from './recording'
+import { downloadRepCsv, type CsvSelection } from './repCsv'
+import './evidenceCsv.css'
 
 type Frame = Recording['frames'][number]
 const joints = ['Hip', 'Knee', 'Ankle', 'Toe', 'Shoulder', 'Elbow', 'Wrist']
 
 export function Evidence({
+  csv,
   imageAvailable,
   useImage,
   setImage,
@@ -16,6 +19,7 @@ export function Evidence({
   first,
   last,
 }: {
+  csv?: CsvSelection
   imageAvailable: boolean
   useImage: boolean
   setImage: (enabled: boolean) => void
@@ -86,10 +90,21 @@ export function Evidence({
                 {[0, 1].map((j) => {
                   const v = gv && i === 3 ? undefined : frame.visibility?.[2 * i + j]
                   const inferred = frame.inferredArm === j && i >= 5
+                  const hidden = frame.occluded?.[2 * i + j]
                   return (
                     <td key={j} className={v !== undefined && v < 0.5 ? 'weak' : ''}>
                       {inferred && <span title="Fitted using bar contact">*</span>}{' '}
                       {v === undefined ? '—' : v.toFixed(2)}
+                      {hidden && (
+                        <span
+                          className="evidenceHidden"
+                          role="img"
+                          aria-label="Likely hidden"
+                          title="Likely hidden"
+                        >
+                          ○
+                        </span>
+                      )}
                     </td>
                   )
                 })}
@@ -97,6 +112,11 @@ export function Evidence({
             ))}
           </tbody>
         </table>
+        {frame.occluded?.some(Boolean) && (
+          <p className="evidenceOcclusionLegend">
+            ○ Likely hidden from this camera · estimated from body and plate geometry
+          </p>
+        )}
         {frame.inferredArm !== undefined && (
           <p className="weak">
             * The fitted {frame.inferredArm === 0 ? 'right' : 'left'} elbow and wrist use the bar
@@ -107,6 +127,14 @@ export function Evidence({
           {gv ? 'ViTPose detection strength' : 'Landmark visibility'} ranges from 0 to 1. Amber
           marks scores below 0.50. A dash means no score is available.
         </p>
+        {csv && csv.frames.length > 0 && (
+          <>
+            <button className="evidenceCsv" onClick={() => downloadRepCsv(csv)}>
+              Download rep CSV
+            </button>
+            <p>Exports this rep's current mode, angles, evidence and bar measurements.</p>
+          </>
+        )}
         <p>
           Scores describe image evidence. Even a high score can miss occlusion or depth. Raw and
           Fitted share these scores.

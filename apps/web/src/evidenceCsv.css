@@ -1,0 +1,22 @@
+.scoresDialog .evidenceCsv {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #515963;
+  border-radius: 8px;
+  background: #292d32;
+  color: #e6ebef;
+}
+.scoresDialog .evidenceCsv:hover {
+  background: #343b42;
+}
+.scoresDialog .evidenceHidden {
+  display: inline;
+  margin-left: 4px;
+  color: #ffbc60;
+  font-weight: 700;
+}
+.scoresDialog .evidenceOcclusionLegend {
+  color: #ffbc60;
+}
