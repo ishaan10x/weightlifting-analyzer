@@ -99,18 +99,24 @@ export function drawSource(
       ctx.beginPath()
       ctx.moveTo(...points[a])
       ctx.lineTo(...points[b])
-      ctx.strokeStyle = strong(a) && strong(b) ? '#72e8ffcc' : '#ffbc6088'
+      const visible = strong(a) && strong(b)
+      ctx.globalAlpha = visible ? 1 : 0.42
+      ctx.strokeStyle = visible ? '#72e8ffcc' : '#ffbc60'
       ctx.lineWidth = 3
       ctx.stroke()
+      ctx.globalAlpha = 1
     }
     points.forEach(([x, y], i) => {
       ctx.beginPath()
       ctx.arc(x, y, 5, 0, Math.PI * 2)
-      ctx.fillStyle = strong(i) ? '#72e8ff' : '#ffbc60'
+      const visible = strong(i)
+      ctx.globalAlpha = visible ? 1 : 0.4
+      ctx.fillStyle = visible ? '#72e8ff' : '#ffbc60'
       ctx.fill()
       ctx.strokeStyle = '#182126'
       ctx.lineWidth = 2
       ctx.stroke()
+      ctx.globalAlpha = 1
     })
   }
   ctx.restore()

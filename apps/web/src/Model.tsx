@@ -38,6 +38,7 @@ function Link({
   depth = 1,
   trim = 0.09,
   color = ivory,
+  opacity = 1,
 }: {
   a: V
   b: V
@@ -46,6 +47,7 @@ function Link({
   depth?: number
   trim?: number
   color?: string
+  opacity?: number
 }) {
   const d = b.clone().sub(a)
   const geometry = useMemo(() => roundedProfile(profiles[shape]), [shape])
@@ -56,7 +58,13 @@ function Link({
       quaternion={new Quaternion().setFromUnitVectors(axis, d.clone().normalize())}
       scale={[r, d.length() * (1 - 2 * trim), r * depth]}
     >
-      <meshStandardMaterial color={color} roughness={0.52} />
+      <meshStandardMaterial
+        color={color}
+        roughness={0.52}
+        transparent={opacity < 1}
+        opacity={opacity}
+        depthWrite={opacity === 1}
+      />
     </mesh>
   )
 }
@@ -66,16 +74,24 @@ function Ball({
   r,
   color = dark,
   scale = [1, 1, 1],
+  opacity = 1,
 }: {
   at: V
   r: number
   color?: string
   scale?: [number, number, number]
+  opacity?: number
 }) {
   return (
     <mesh position={at} scale={scale}>
       <sphereGeometry args={[r, 24, 16]} />
-      <meshStandardMaterial color={color} roughness={0.5} />
+      <meshStandardMaterial
+        color={color}
+        roughness={0.5}
+        transparent={opacity < 1}
+        opacity={opacity}
+        depthWrite={opacity === 1}
+      />
     </mesh>
   )
 }
@@ -219,6 +235,8 @@ export function Model({
   selected: Joint | null
 }) {
   const { center, chest, bar, tilt, limbs } = pose
+  const strength = (side: number, joint: number) => evidence?.[2 * joint + side] ?? 1
+  const opacity = (side: number, joint: number) => (strength(side, joint) < 0.5 ? 0.38 : 1)
   const neck = chest
     .clone()
     .add(new V(0, 0.106 * Math.cos(tilt * 0.55), 0.106 * Math.sin(tilt * 0.55)))
@@ -255,14 +273,27 @@ export function Model({
       <Link a={neck} b={skull} shape="head" r={0.091} depth={1.16} trim={0} />
       {limbs.map(({ ankle, knee, hip, shoulder, elbow, wrist, toe }, i) => (
         <group key={i}>
-          <Link a={hip} b={knee} r={bones ? 0.03 : 0.093} shape={bones ? 'bone' : 'thigh'} />
-          <Link a={knee} b={ankle} r={bones ? 0.026 : 0.072} shape={bones ? 'bone' : 'shin'} />
+          <Link
+            a={hip}
+            b={knee}
+            r={bones ? 0.03 : 0.093}
+            shape={bones ? 'bone' : 'thigh'}
+            opacity={Math.min(opacity(i, 0), opacity(i, 1))}
+          />
+          <Link
+            a={knee}
+            b={ankle}
+            r={bones ? 0.026 : 0.072}
+            shape={bones ? 'bone' : 'shin'}
+            opacity={Math.min(opacity(i, 1), opacity(i, 2))}
+          />
           <Link
             color={inferredArm === i ? amber : ivory}
             a={shoulder}
             b={elbow}
             r={bones ? 0.025 : 0.061}
             shape={bones ? 'bone' : 'arm'}
+            opacity={Math.min(opacity(i, 4), opacity(i, 5))}
           />
           <Link
             color={inferredArm === i ? amber : ivory}
@@ -270,6 +301,7 @@ export function Model({
             b={wrist}
             r={bones ? 0.022 : 0.052}
             shape={bones ? 'bone' : 'forearm'}
+            opacity={Math.min(opacity(i, 5), opacity(i, 6))}
           />
           {barbell && <Grip {...{ wrist, bar, bones }} />}
           {[hip, knee, ankle, shoulder, elbow, wrist].map((at, j) => (
@@ -277,6 +309,7 @@ export function Model({
               key={j}
               at={at}
               r={bones ? 0.032 : [0.078, 0.055, 0.04, 0.068, 0.04, 0.048][j]}
+              opacity={opacity(i, j >= 3 ? j + 1 : j)}
               color={
                 (inferredArm === i && j >= 4) ||
                 evidence === null ||
@@ -294,8 +327,20 @@ export function Model({
             position={toe.clone().lerp(ankle, 0.55)}
             rotation={[Math.max(0, (ankle.y - toe.y - 0.049) * 5), sides[i] * 0.37, 0]}
           >
-            <Ball at={new V(0, -0.027, 0)} r={0.061} scale={[1, 0.68, 2.32]} color={ivory} />
-            <Ball at={new V(0, -0.051, 0)} r={0.06} scale={[1, 0.29, 2.4]} color={dark} />
+            <Ball
+              at={new V(0, -0.027, 0)}
+              r={0.061}
+              scale={[1, 0.68, 2.32]}
+              color={ivory}
+              opacity={opacity(i, 3)}
+            />
+            <Ball
+              at={new V(0, -0.051, 0)}
+              r={0.06}
+              scale={[1, 0.29, 2.4]}
+              color={dark}
+              opacity={opacity(i, 3)}
+            />
           </group>
         </group>
       ))}

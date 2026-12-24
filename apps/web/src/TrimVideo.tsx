@@ -172,8 +172,9 @@ export function TrimVideo({
         <aside className="trimTips">
           <strong>For a clearer reconstruction</strong>
           <p>
-            Use a fixed camera, keep the full body and barbell visible, and include the lift from
-            setup through recovery.
+            Place the fixed, level camera about 30–45° off the lifter’s front, near hip height.
+            Frame head to feet, both plate ends, and clear space above the bar. Keep the camera
+            still through setup and recovery.
           </p>
         </aside>
         <footer className="trimActions">

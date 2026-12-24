@@ -79,3 +79,25 @@ test('connects interleaved observations on the same limb, with distinct occluded
   assert.equal(colors.filter((c) => c === '#ffbc60').length, 1)
   assert.equal(colors.at(-1), '#ffbc60')
 })
+
+test('weak detector points keep amber color at reduced opacity', () => {
+  const calls = []
+  const target = {}
+  const ctx = new Proxy(target, {
+    get: (o, key) => o[key] ?? ((...args) => calls.push([key, ...args])),
+    set: (o, key, value) => {
+      o[key] = value
+      calls.push(['set', key, value])
+      return true
+    },
+  })
+  const img = { naturalWidth: 100, naturalHeight: 100 }
+  const frame = {
+    observations: Array.from({ length: 12 }, () => [0.5, 0.5]),
+    visibility: Array(14).fill(0.9),
+  }
+  frame.visibility[0] = 0.1
+  drawSource(ctx, img, { frames: [frame] }, frame, false, false, true)
+  assert.ok(calls.some((c) => c[0] === 'set' && c[1] === 'globalAlpha' && c[2] === 0.4))
+  assert.ok(calls.some((c) => c[0] === 'set' && c[1] === 'fillStyle' && c[2] === '#ffbc60'))
+})
