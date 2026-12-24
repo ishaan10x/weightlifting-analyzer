@@ -55,3 +55,23 @@
 .sourceDialog button:disabled {
   opacity: 0.4;
 }
+.sourceDialog canvas.groundRulerCanvas {
+  cursor: crosshair;
+}
+.sourceDialog .groundRuler {
+  margin-top: 10px;
+}
+.sourceDialog .groundRuler > div {
+  justify-content: space-between;
+  gap: 8px;
+}
+.sourceDialog .groundRuler output {
+  color: #d2f4f9;
+  font-size: 13px;
+}
+.sourceDialog .groundRuler button {
+  flex-shrink: 0;
+}
+.sourceDialog .groundRuler small {
+  color: #bbc3cc;
+}

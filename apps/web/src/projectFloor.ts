@@ -1,10 +1,41 @@
 type Point = [number, number]
+export type GroundPoint = { image: Point; world: Point }
+
+function validProjection(matrix?: number[][]): matrix is number[][] {
+  return (
+    matrix?.length === 3 && matrix.every((row) => row.length === 3 && row.every(Number.isFinite))
+  )
+}
+
+export function groundPoint(matrix: number[][], image: Point): GroundPoint | null {
+  const [u, v] = image
+  if (!validProjection(matrix) || !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null
+  const [[ux, uz, u0], [vx, vz, v0], [wx, wz, w0]] = matrix
+  // Solve U-uW = 0 and V-vW = 0 for the ground-plane coordinates.
+  const a = ux - u * wx,
+    b = uz - u * wz,
+    c = u * w0 - u0
+  const d = vx - v * wx,
+    e = vz - v * wz,
+    f = v * w0 - v0
+  const det = a * e - b * d
+  const scale = Math.max(Math.abs(a), Math.abs(b), Math.abs(d), Math.abs(e))
+  if (!scale || Math.abs(det) <= scale * scale * 1e-8) return null
+  const x = (c * e - b * f) / det,
+    z = (a * f - c * d) / det
+  if (!(Math.abs(x) <= 4 && Math.abs(z) <= 4)) return null
+  const w = wx * x + wz * z + w0
+  if (!(w > 0)) return null
+  const sensitivity = Math.abs(w / det) * Math.max(Math.hypot(e, d), Math.hypot(b, a))
+  // At a grazing angle a small image error can imply a large displacement.
+  if (!Number.isFinite(sensitivity) || sensitivity > 60) return null
+  return { image, world: [x, z] }
+}
 type Line = [Point, Point]
 type Floor = { minor: Line[]; major: Line[]; axes: Line[]; ruler: Line[]; label: Point | null }
 
 export function projectFloor(matrix?: number[][]): Floor | null {
-  if (matrix?.length !== 3 || matrix.some((row) => row.length !== 3 || !row.every(Number.isFinite)))
-    return null
+  if (!validProjection(matrix)) return null
   const minDepth = 1e-8 * Math.max(...matrix[2].map(Math.abs))
   if (!minDepth) return null
   const project = ([x, z]: Point) => matrix.map(([a, b, c]) => a * x + b * z + c)
@@ -87,6 +118,34 @@ export function drawProjectedFloor(
       ctx.shadowBlur = 2 * pixel
       ctx.fillText('0.5 m', floor.label[0] * width, floor.label[1] * height)
     }
+  }
+  ctx.restore()
+}
+
+export function drawGroundRuler(
+  ctx: CanvasRenderingContext2D,
+  points: GroundPoint[],
+  displayWidth: number,
+) {
+  if (!points.length) return
+  const { width, height } = ctx.canvas
+  const pixel = Math.max(1, width / (displayWidth || width))
+  const positions = points.map(({ image: [u, v] }) => [u * width, v * height] as Point)
+  ctx.save()
+  ctx.strokeStyle = '#a4e3ef'
+  ctx.fillStyle = '#152d35'
+  ctx.lineWidth = 2 * pixel
+  if (positions.length === 2) {
+    ctx.beginPath()
+    ctx.moveTo(...positions[0])
+    ctx.lineTo(...positions[1])
+    ctx.stroke()
+  }
+  for (const [x, y] of positions) {
+    ctx.beginPath()
+    ctx.arc(x, y, 4 * pixel, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
   }
   ctx.restore()
 }
