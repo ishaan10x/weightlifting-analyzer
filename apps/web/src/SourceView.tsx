@@ -3,6 +3,7 @@ import { Maximize2, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { Recording } from './recording'
 import type { Layers } from './Scene'
 import { drawSource } from './sourceDrawing'
+import { drawProjectedFloor, projectFloor } from './projectFloor'
 import './sourceView.css'
 
 type Track = NonNullable<Recording['comparison']>
@@ -12,6 +13,7 @@ type Props = {
   frame: Frame
   images: HTMLImageElement[]
   layers: Layers
+  floorProjection?: number[][]
   step: (n: number) => void
   pause: () => void
 }
@@ -22,7 +24,11 @@ function SourceCanvas({
   images,
   layers,
   joints,
-}: Omit<Props, 'step' | 'pause'> & { joints: boolean }) {
+  floor,
+}: Omit<Props, 'step' | 'pause' | 'floorProjection'> & {
+  joints: boolean
+  floor: ReturnType<typeof projectFloor>
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const el = canvas.current
@@ -33,7 +39,9 @@ function SourceCanvas({
       el.width = img.naturalWidth
       el.height = img.naturalHeight
       const ctx = el.getContext('2d')
-      if (ctx) drawSource(ctx, img, clip, frame, layers.path, layers.barbell, joints)
+      if (!ctx) return
+      drawSource(ctx, img, clip, frame, layers.path, layers.barbell, joints)
+      if (floor) drawProjectedFloor(ctx, floor, el.clientWidth)
     }
     if (img.complete && img.naturalWidth) paint()
     else {
@@ -41,11 +49,11 @@ function SourceCanvas({
       img.addEventListener('load', paint)
     }
     return () => img.removeEventListener('load', paint)
-  }, [clip, frame, images, layers.path, layers.barbell, joints])
+  }, [clip, frame, images, layers.path, layers.barbell, joints, floor])
   return <canvas ref={canvas} aria-label="Source footage" />
 }
 
-export function SourceView({ clip, frame, images, layers, step, pause }: Props) {
+export function SourceView({ clip, frame, images, layers, floorProjection, step, pause }: Props) {
   const [joints, setJoints] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -59,7 +67,8 @@ export function SourceView({ clip, frame, images, layers, step, pause }: Props) 
     pause()
     step(n)
   }
-  const canvasProps = { clip, frame, images, layers, joints }
+  const floor = useMemo(() => projectFloor(floorProjection), [floorProjection])
+  const canvasProps = { clip, frame, images, layers, joints, floor }
   const controls = (
     <>
       {frame.observations && (
