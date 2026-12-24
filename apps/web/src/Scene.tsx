@@ -69,13 +69,69 @@ function Rig({ request, onRotate }: { request: CameraRequest; onRotate: () => vo
   return null
 }
 
-function floorMap(grid: boolean) {
+const floorWidth = 8
+
+function metricGrid(ctx: CanvasRenderingContext2D, size: number) {
+  const origin = size / 2
+  const pixelsPerMetre = size / floorWidth
+  const xz = (m: number) => origin + m * pixelsPerMetre
+  const fade = ctx.createRadialGradient(origin, origin, size / 14, origin, origin, size / 2)
+  fade.addColorStop(0, '#d1e6ec')
+  fade.addColorStop(1, '#d1e6ec00')
+  ctx.strokeStyle = fade
+  for (const major of [false, true]) {
+    ctx.globalAlpha = major ? 0.35 : 0.17
+    ctx.lineWidth = major ? 3 : 2
+    ctx.beginPath()
+    for (let i = -floorWidth + 1; i < floorWidth; i++) {
+      if (i === 0 || (i % 2 === 0) !== major) continue
+      const at = xz(i / 2)
+      ctx.moveTo(0, at)
+      ctx.lineTo(size, at)
+      ctx.moveTo(at, 0)
+      ctx.lineTo(at, size)
+    }
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 0.56
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(0, origin)
+  ctx.lineTo(size, origin)
+  ctx.moveTo(origin, 0)
+  ctx.lineTo(origin, size)
+  ctx.stroke()
+
+  const left = xz(0.5),
+    right = xz(1),
+    markerZ = xz(0.83),
+    tick = pixelsPerMetre * 0.028
+  ctx.globalAlpha = 1
+  ctx.lineWidth = 4
+  ctx.strokeStyle = '#a4e3ef'
+  ctx.beginPath()
+  ctx.moveTo(left, markerZ)
+  ctx.lineTo(right, markerZ)
+  for (const x of [left, right]) {
+    ctx.moveTo(x, markerZ - tick)
+    ctx.lineTo(x, markerZ + tick)
+  }
+  ctx.stroke()
+  ctx.fillStyle = '#d2f4f9'
+  ctx.font = '500 30px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('0.5 m', (left + right) / 2, markerZ + pixelsPerMetre * 0.15)
+}
+
+function floorMap(kind: 'ambient' | 'metric' | 'shadow') {
   const canvas = document.createElement('canvas')
-  const n = grid ? 2048 : 128
+  const n = kind === 'shadow' ? 128 : 2048
   canvas.width = canvas.height = n
   const ctx = canvas.getContext('2d')!
   const g = ctx.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2)
-  if (grid) {
+  if (kind === 'metric') {
+    metricGrid(ctx, n)
+  } else if (kind === 'ambient') {
     g.addColorStop(0, '#ffffff76')
     g.addColorStop(1, '#ffffff00')
     ctx.strokeStyle = g
@@ -96,20 +152,15 @@ function floorMap(grid: boolean) {
   return new CanvasTexture(canvas)
 }
 
-function Floor({ pose }: { pose: Pose }) {
-  const grid = useMemo(() => floorMap(true), [])
-  const shadow = useMemo(() => floorMap(false), [])
-  useEffect(
-    () => () => {
-      grid.dispose()
-      shadow.dispose()
-    },
-    [grid, shadow],
-  )
+function Floor({ pose, metric }: { pose: Pose; metric: boolean }) {
+  const grid = useMemo(() => floorMap(metric ? 'metric' : 'ambient'), [metric])
+  const shadow = useMemo(() => floorMap('shadow'), [])
+  useEffect(() => () => grid.dispose(), [grid])
+  useEffect(() => () => shadow.dispose(), [shadow])
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2}>
-        <planeGeometry args={[8, 8]} />
+        <planeGeometry args={[floorWidth, floorWidth]} />
         <meshBasicMaterial transparent depthWrite={false} map={grid} />
       </mesh>
       <mesh rotation-x={-Math.PI / 2} position-y={0.001}>
@@ -175,6 +226,7 @@ export function Scene({
   sampleReference,
   pose,
   layers,
+  grid = false,
   barTrack,
   tracked,
   inferredArm,
@@ -186,6 +238,7 @@ export function Scene({
 }: {
   pose: Pose
   layers: Layers
+  grid?: boolean
   reference?: Pose | null
   sampleReference: boolean
   inferredArm?: number
@@ -210,7 +263,7 @@ export function Scene({
       <directionalLight position={[3, 5, 3]} intensity={2.35} />
       <directionalLight position={[-3, 3, -3]} intensity={3.6} color="#c9dbfa" />
       <directionalLight position={[-2, 1, 3]} intensity={0.52} />
-      <Floor pose={pose} />
+      <Floor pose={pose} metric={grid} />
       <Model
         pose={pose}
         inferredArm={inferredArm}
