@@ -1,5 +1,9 @@
 # Olympic Weightlifting Biomechanics Pipeline
 
+**V2** · Start with the [Liftlab viewer](apps/web/README.md) to replay, orbit and compare a 3D snatch. The [validation notes](apps/web/VALIDATION.md) explain current accuracy and failure cases. Research models and athlete data stay outside the web build.
+
+## Original Python pipeline
+
 A Python-based computer vision pipeline that analyzes an Olympic Snatch lift. Built to provide technical feedback from standard 2D video footage without the need for physical sensors.
 
 The system tracks both the athlete and barbell, processes the raw coordinates through a custom physics engine, and renders an analytical overlay back onto the original video. Coaches and athletes can pinpoint weakness in their technique with this tool.
