@@ -516,6 +516,7 @@ function Player({
             <div className="fitRail">
               {raw && (
                 <BodyControls
+                  imageFit={fitted && useImage && imageAvailable}
                   unified={unified}
                   onUnified={
                     unifiedAvailable

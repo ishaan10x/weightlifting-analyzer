@@ -94,3 +94,22 @@ class UnifiedTests(unittest.TestCase):
         self.assertLess(np.ptp(lengths), .00004)
         self.assertLess(np.max(np.abs([l['wrist'] for l in limbs])), 2)
         self.assertIsNone(optimize_sequence(frames, obs*0, (640,480),640))
+
+    def test_contact_during_plate_gap_requires_support_and_respects_release(self):
+        from scripts.unified_fit import _bridge_contact
+        seen = np.array([[.8, .9], [0., 0.], [0., 0.], [.7, .9]])
+        gap = np.array([False, True, True, False])
+        free = np.zeros_like(seen)
+        support = np.ones_like(seen)
+        support[1:3, 0] = 0
+        times = np.arange(4)/30
+        result = _bridge_contact(seen, gap, free, support, times)
+        self.assertTrue(np.all((result[1:3, 0] > 0) & (result[1:3, 0] < .7)))
+        for contact in (_bridge_contact(seen, gap, free, support*0, times),
+                        _bridge_contact(seen, gap, free, support, times*2)):
+            np.testing.assert_array_equal(contact, seen)
+        free[2, 0] = 1
+        support[2, 0] = 1
+        result = _bridge_contact(seen, gap, free, support, times)
+        self.assertTrue(np.all(result[1:3, 0] == 0))
+        self.assertTrue(np.all(result[1:3, 1] > 0))

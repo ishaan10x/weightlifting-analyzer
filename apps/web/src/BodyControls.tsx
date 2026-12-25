@@ -27,6 +27,7 @@ export function BodyControls({
   profile,
   apply,
   unified,
+  imageFit,
   onUnified,
   fitted,
   select,
@@ -36,14 +37,23 @@ export function BodyControls({
   profile: Profile
   apply: (p: Profile) => void
   unified: boolean
+  imageFit: boolean
   onUnified?: () => void
   fitted: boolean
   select: (v: boolean) => void
   pause: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const estimates = useMemo(() => measurements(clip), [clip])
+  const source = unified ? 'unifiedPose' : imageFit ? 'imagePose' : 'pose'
+  const estimates = useMemo(() => measurements(clip, source), [clip, source])
   const [draft, setDraft] = useState<Profile>({})
+  const scale =
+    draft.height &&
+    draft.height >= fields.height[1] &&
+    draft.height <= fields.height[2] &&
+    estimates.height > 0.1
+      ? draft.height / 100 / estimates.height
+      : 1
   const [saved, setSaved] = useState<BodyProfile[]>([])
   const [selected, setSelected] = useState('')
   const [name, setName] = useState('')
@@ -187,8 +197,13 @@ export function BodyControls({
           >
             <h3>Clip measurements</h3>
             <p>
-              Enter centimetres between joint centres. Blank fields use the clip estimate. Height
-              scales the body; individual measurements override that scale.
+              Enter centimetres between joint centres. Blank fields use estimates from{' '}
+              {unified
+                ? 'the full Unified reconstruction'
+                : imageFit
+                  ? 'the video refinement'
+                  : 'the original pose'}
+              . Height scales the estimates. Individual measurements override that scale.
             </p>
             <section className="measurements">
               {profileKeys.map((k) => (
@@ -201,7 +216,9 @@ export function BodyControls({
                     max={fields[k][2]}
                     step="0.1"
                     value={draft[k] ?? ''}
-                    placeholder={'≈ ' + (estimates[k] * 100).toFixed(1)}
+                    placeholder={
+                      '≈ ' + (estimates[k] * 100 * (k === 'height' ? 1 : scale)).toFixed(1)
+                    }
                     onChange={(e) => {
                       const value = e.target.value
                       setDraft((prev) => {

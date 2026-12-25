@@ -20,8 +20,8 @@ const midpoint = (a: V, b: V) => a.clone().lerp(b, 0.5)
 const along = (a: V, b: V, length: number) => b.clone().sub(a).setLength(length)
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
-export function measurements(clip: Track) {
-  const poses = clip.frames.map((f) => f.pose)
+export function measurements(clip: Track, source: 'pose' | 'imagePose' | 'unifiedPose' = 'pose') {
+  const poses = clip.frames.map((f) => f[source] ?? f.pose)
   const span = (a: keyof Arm, b: keyof Arm) =>
     median(poses.flatMap((p) => p.limbs.map((l) => l[a].distanceTo(l[b]))))
   const torso = median(poses.map((p) => p.center.distanceTo(p.chest)))
@@ -33,7 +33,8 @@ export function measurements(clip: Track) {
     forearm = span('elbow', 'wrist')
   const reach = upper + forearm * 1.32 // approximate wrist-to-grip distance
   const spanAtBar = clip.frames
-    .flatMap(({ plate, pose: p }) => {
+    .flatMap(({ plate }, index) => {
+      const p = poses[index]
       if (!plate || plate.interpolated) return []
       const dy = p.bar.y - p.chest.y,
         dz = p.bar.z - p.chest.z

@@ -95,7 +95,32 @@ def _plates(frames, p, eye, rotation, k, scale):
         for j, uv in zip(match, xy):
             pixels[i, j] = uv
             support[i, j] = np.clip((plate['score']-.35) / .35, .15, 1)
-    return center, pixels, support
+    interpolated = np.array([bool((f.get('plate') or {}).get('interpolated')) for f in frames])
+    return center, pixels, support, interpolated
+
+
+def _bridge_contact(observed, interpolated, free, support, times):
+    """Retain a weak grip prior only within a short, bracketed plate gap.
+
+    Never turn an interpolated plate into a camera measurement. A visible
+    release vetoes the bridge for that hand, including its hidden frames.
+    """
+    result = observed.copy()
+    anchors = np.flatnonzero(~interpolated)
+    for left, right in zip(anchors, anchors[1:]):
+        if not 1 < right-left <= 4 or times[right]-times[left] > .15:
+            continue
+        middle = slice(left+1, right)
+        held = np.minimum(observed[left], observed[right])
+        if held.max() < .45:
+            continue
+        released = np.any(free[middle] > .25, axis=0)
+        # At least one visibly supported hand must remain near the shaft.
+        confirmed = (support[middle] > .25) & (free[middle] < .1) & (held > .35)
+        if not confirmed.any(axis=1).all():
+            continue
+        result[middle] = np.where((held > .35) & ~released, .55*held, 0.)
+    return result
 
 
 def _stance(points, obs, visibility, times, camera, focal):
@@ -140,7 +165,6 @@ def _solve(p, obs, visibility, size, camera, bars, times):
     n = len(p)
     eye, rotation = camera
     focal = np.hypot(*size)
-    reference = t(p)
     raw_root = p[:, :2].mean(1, keepdims=True)
     prior = t(p-raw_root)
     root_prior = t(raw_root)
@@ -153,8 +177,24 @@ def _solve(p, obs, visibility, size, camera, bars, times):
     for j in range(3, 11, 2):
         lengths[j:j+2] = lengths[j:j+2].mean()
     lengths = t(lengths[:, None])
+    # One shared correction per anatomical segment, tied across sides.
+    # Keep a strong scale prior to avoid trading body size for camera depth.
+    segments = [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6]
+    shape_scale = np.sqrt(n)*lengths[[0, 1, 2, 3, 5, 7, 9], 0]
     directions = t(_unit(vectors))
-    bar0, pixels, confidence = bars
+    # A side-on view of a joint reveals its bend. Looking edge-on at
+    # its plane makes flexion ambiguous, regardless of the camera azimuth.
+    # Freeze these weights before solving to prevent gaming the penalty.
+    hinges = []
+    for j, joint, strength in ((3, 2, .026), (7, 8, .010)):
+        a, b = directions[:, j:j+2], directions[:, j+2:j+4]
+        normal = torch.linalg.cross(a, b, dim=-1)
+        ray = t(_unit(p[:, joint:joint+2]-eye))
+        axis = torch.nn.functional.normalize(normal, dim=-1, eps=.12)
+        ambiguity = 1-(axis*ray).sum(-1).square().clamp(0, 1)
+        hinges.append((j, (a*b).sum(-1), normal, strength*ambiguity))
+
+    bar0, pixels, confidence, interpolated = bars
     images = t((np.concatenate([obs[:, :, :2], pixels], 1) - np.asarray(size)/2) / focal)
     weights = t(np.column_stack([visibility*5., confidence*11.]))
     bar_prior = t(bar0)
@@ -185,7 +225,8 @@ def _solve(p, obs, visibility, size, camera, bars, times):
     hold = anchor.max(1)*np.clip(confidence.max(1)*1.7, 0, 1)
     hold *= np.clip((span.mean(1)-.10)/.14, 0, 1)
     free = np.clip((projected_gap-.16)/.17, 0, 1)*support
-    contact = t(hold[:, None] * (1-free) * np.maximum(anchor, 1-support))
+    observed = hold[:, None] * (1-free) * np.maximum(anchor, 1-support)
+    contact = t(_bridge_contact(observed, interpolated, free, support, times))
     usable = (hold > .35)[:, None] & (visibility[:, 10:] > .2)
     width = np.clip(np.median(span[usable]), .25, .66) if usable.any() else .5
     grip = t([-width, width])
@@ -209,10 +250,12 @@ def _solve(p, obs, visibility, size, camera, bars, times):
     r0 = t(rotation)
     t0 = t(-rotation @ eye)
     def unpack(x):
-        body = x[:-7].view(n, 13, 3)
+        body = x[:-14].view(n, 13, 3)
         root = root_prior + body[:, :1] / 3
         d = torch.nn.functional.normalize(directions + body[:, 1:12] / lengths, dim=-1)
-        parts = d * lengths
+        # Limit segment changes even if all visible cues disagree.
+        shape = .10 * torch.tanh(x[-14:-7] / (.10*shape_scale))
+        parts = d * lengths * (1+shape[segments, None])
         hip = root + parts[:, :1]*t([[-.5], [.5]])
         shoulder = root + parts[:, 2:3] + parts[:, 1:2]*t([[-.5], [.5]])
         knee = hip + parts[:, 3:5]
@@ -242,15 +285,20 @@ def _solve(p, obs, visibility, size, camera, bars, times):
         loss += .17*(root-root_prior).square().sum()
         loss += .14*(bar-bar_prior).square().sum()
         loss += .08*x[-7:].square().sum()
+        scaled = x[-14:-7]
+        loss += .85*scaled.square().sum()
+        loss += 2.*(scaled[2:5].sum()).square()
         # Soft anatomical stops on excessive flexion, plus a bend-plane
         # prior that resists reversing a knee while still allowing lockout.
-        for j, limit in ((3, -.965), (7, -.94)):
+        for j, initial, normal, weight in hinges:
+            limit = -.965 if j == 3 else -.94
             a, b = directions_now[:, j:j+2], directions_now[:, j+2:j+4]
-            loss += .3*torch.relu(limit-(a*b).sum(-1)).square().sum()
+            cosine = (a*b).sum(-1)
+            loss += .3*torch.relu(limit-cosine).square().sum()
+            loss += (weight*(cosine-initial).square()).sum()
             if j == 3:
                 bend = torch.linalg.cross(a, b, dim=-1)
-                sign = torch.linalg.cross(directions[:, 3:5], directions[:, 5:7], dim=-1)
-                loss += .12*torch.relu(-(bend*sign).sum(-1)).square().sum()
+                loss += .12*torch.relu(-(bend*normal).sum(-1)).square().sum()
 
         # A wrist is offset from the bar by the palm. Allow that distance
         # and a soft lateral grip prior instead of enforcing a locked elbow.
@@ -272,7 +320,7 @@ def _solve(p, obs, visibility, size, camera, bars, times):
 
     with torch.enable_grad():
         result = minimize(
-            objective, np.zeros(39*n+7), jac=True, method='L-BFGS-B',
+            objective, np.zeros(39*n+14), jac=True, method='L-BFGS-B',
             options={'maxiter': 150, 'ftol': 1e-9, 'gtol': 1e-5})
     if not np.isfinite(result.fun) or not np.isfinite(result.x).all() or result.status not in (0, 1):
         return None

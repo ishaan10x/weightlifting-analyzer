@@ -10,15 +10,18 @@ A quick development comparison used the same four rendered front and front-obliq
 | --- | ---: | ---: | ---: |
 | Previous fitted | 12.53° | 7.78° | 17.59° |
 | Previous fitted with video refinement | 9.03° | 6.69° | 14.16° |
-| Unified | 8.49° | 6.94° | 12.72° |
+| Initial Unified | 8.49° | 6.94° | 12.72° |
+| Unified with shared segment calibration | 8.04° | 6.67° | 12.31° |
 
-At 45° off front the unified errors were 3.53°, 3.28° and 11.55°. Straight on, they were 10.81°, 6.28° and 12.01°. In the head-on view the earlier video fit had 4.90° knee error. At −25° yaw and 19° elevation it also had lower elbow error, 10.77° versus 12.43°. On the side-view Lift 3 the new solver left two wrist estimates more than 13 cm from the shaft. The previous fits had zero. That gap measures agreement with the bar, not angular accuracy.
+At 45° off front the calibrated hip, knee and elbow errors were 3.59°, 3.37° and 10.66°. Straight on, they were 8.90°, 6.35° and 10.29°. The earlier video fit had 4.90° knee error straight on. In the tilted view at 25° yaw and −10° elevation, elbow error increased from 14.89° in the initial Unified fit to 16.66° with calibration. The four-view average does not guarantee an improvement on a given recording.
+
+On the side-view Lift 3, the initial Unified solver left two wrist estimates more than 13 cm from the shaft. Both occurred during a brief plate tracking interruption. The revised fit had zero such gaps. Wrist distance measures agreement with the bar. A small gap alone cannot establish anatomical accuracy.
 
 For real footage we selected a front-oblique snatch and a straight-on pull and catch from the [Stanford Olympic Sports Dataset](https://vision.stanford.edu/Datasets/OlympicSports/). The straight-on take was trimmed before a camera zoom. These recordings lack measured 3D targets and are for visual review. All clips and model assets remain separate from the repository.
 
 On the straight-on clip the initial detector provided bar positions on 66 of 90 frames. Checking both plate patches against the surrounding frames and the calibrated camera recovered 18 more, including the pull. The remaining six frames have no estimated bar. Tracking coverage counts available positions, not their accuracy.
 
-In the oblique clip the bar was located on 190 of 213 frames. During the last 30 frames the median ankle heights were 9.8 cm and 9.7 cm after fitting. The raw estimate put them at 20.4 cm and 19.8 cm. The solver assumes a standing ankle centre 9.4 cm above the floor and applies a soft constraint during sustained support. Proximity to this prior checks internal consistency. Anatomical accuracy remains unknown.
+In the oblique clip the bar was located on 190 of 213 frames. During the last 30 frames the median ankle heights were 9.6 cm on both sides after fitting. The raw estimate put them at 20.4 cm and 19.8 cm. The solver assumes a standing ankle centre 9.4 cm above the floor and applies a soft constraint during sustained support. Proximity to this prior checks internal consistency. Anatomical accuracy remains unknown.
 
 ## Earlier camera experiment
 
