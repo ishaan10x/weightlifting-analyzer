@@ -1,0 +1,93 @@
+.plateControlButton {
+  min-width: 34px;
+  min-height: 34px;
+  border: 1px solid #40454a;
+  border-radius: 8px;
+  background: #14171be6;
+  color: #c4cad0;
+}
+.plateControlButton svg {
+  width: 16px;
+  height: 16px;
+}
+.plateDialog {
+  width: min(420px, 94vw);
+  max-height: 90dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  border: 1px solid #454b52;
+  border-radius: 14px;
+  background: #202327;
+  color: #f3f4f5;
+  padding: 18px;
+}
+.plateDialog header {
+  height: auto;
+  padding: 0 0 10px;
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #41464c;
+}
+.plateDialog h2 {
+  margin: 0;
+}
+.plateDialog h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.plateDialog p,
+.plateDialog small {
+  display: block;
+  color: #bdc5cc;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.plateDialog section {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #363b40;
+}
+.plateDialog button,
+.plateDialog select,
+.plateDialog input {
+  min-height: 36px;
+  border: 1px solid #515963;
+  border-radius: 7px;
+  background: #292d32;
+  color: #eef1f3;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+.plateDialog button {
+  text-align: left;
+}
+.plateDialog button:disabled {
+  opacity: 0.45;
+}
+.plateDialog .plateCount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.plateDialog .plateCount span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plateDialog .plateCount i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #ffffff55;
+  border-radius: 50%;
+}
+.plateDialog .plateCount input {
+  width: 68px;
+}
+.plateDialog [role='status'] {
+  color: var(--accent, #c1fa60);
+}
