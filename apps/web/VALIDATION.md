@@ -16,6 +16,8 @@ At 45° off front the unified errors were 3.53°, 3.28° and 11.55°. Straight o
 
 For real footage we selected a front-oblique snatch and a straight-on pull and catch from the [Stanford Olympic Sports Dataset](https://vision.stanford.edu/Datasets/OlympicSports/). The straight-on take was trimmed before a camera zoom. These recordings lack measured 3D targets and are for visual review. All clips and model assets remain separate from the repository.
 
+On the straight-on clip the initial detector provided bar positions on 66 of 90 frames. Checking both plate patches against the surrounding frames and the calibrated camera recovered 18 more, including the pull. The remaining six frames have no estimated bar. Tracking coverage counts available positions, not their accuracy.
+
 In the oblique clip the bar was located on 190 of 213 frames. During the last 30 frames the median ankle heights were 9.8 cm and 9.7 cm after fitting. The raw estimate put them at 20.4 cm and 19.8 cm. The solver assumes a standing ankle centre 9.4 cm above the floor and applies a soft constraint during sustained support. Proximity to this prior checks internal consistency. Anatomical accuracy remains unknown.
 
 ## Earlier camera experiment

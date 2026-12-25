@@ -8,7 +8,7 @@ type Plate = {
   pixel: [number, number]
   score: number
   interpolated?: boolean
-  source?: 'plate-circle' | 'plate-pair' | 'plate-rim'
+  source?: 'plate-circle' | 'plate-pair' | 'plate-rim' | 'plate-template'
   secondaryPixel?: [number, number]
 }
 type RawFrame = {
@@ -64,7 +64,9 @@ function validate(f: RawFrame) {
         !pixel(f.plate.pixel) ||
         (f.plate.secondaryPixel !== undefined && !pixel(f.plate.secondaryPixel)) ||
         (f.plate.source !== undefined &&
-          !['plate-pair', 'plate-rim', 'plate-circle'].includes(f.plate.source)) ||
+          !['plate-pair', 'plate-rim', 'plate-circle', 'plate-template'].includes(
+            f.plate.source,
+          )) ||
         !Number.isFinite(f.plate.score) ||
         f.plate.score < 0 ||
         f.plate.score > 1 ||

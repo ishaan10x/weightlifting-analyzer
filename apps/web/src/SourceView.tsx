@@ -133,7 +133,9 @@ export function SourceView({ clip, frame, images, layers, floorProjection, step,
             ? 'Plate not visible'
             : frame.plate.interpolated
               ? 'Plate · Interpolated'
-              : 'Plate · Tracked'}
+              : frame.plate.source === 'plate-template'
+                ? 'Plates · Reacquired'
+                : 'Plate · Tracked'}
         </small>
       )}
       <div className="sourceActions">

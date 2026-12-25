@@ -38,7 +38,7 @@ def _plates(frame, eye):
     plate = frame.get('plate')
     if not isinstance(plate, dict) or plate.get('interpolated'):
         return []
-    if plate.get('source') not in ('plate-circle', 'plate-rim', 'plate-pair'):
+    if plate.get('source') not in ('plate-circle', 'plate-rim', 'plate-pair', 'plate-template'):
         return []
     try:
         score = float(plate['score'])
@@ -53,7 +53,7 @@ def _plates(frame, eye):
     # The viewer basis places the shaft along x. Single detections locate
     # the camera-side plate; never infer a second blocker from one detection.
     near = .8 if eye[0] > center[0] else -.8
-    paired = plate['source'] == 'plate-pair' and secondary.shape == (2,) and np.isfinite(secondary).all()
+    paired = plate['source'] in ('plate-pair', 'plate-template') and secondary.shape == (2,) and np.isfinite(secondary).all()
     offsets = (near, -near) if paired else (near,)
     return [center-eye + [x, 0, 0] for x in offsets]
 

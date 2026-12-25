@@ -337,7 +337,7 @@ def track_plate(folder, frames, obs, size):
             bar = _single_bar(xy, offsets[0]*basis[:, 0], center, eye, R, preview_K)
             if bar is not None and score > .57:
                 results[i] = _observation(xy, bar, score, 'plate-rim')
-    return _consistent(results)
+    return recover_pairs(folder, frames, pts, _consistent(results), eye, R, K, w)
 
 
 def _consistent(results):
@@ -372,3 +372,86 @@ def _consistent(results):
                     accepted[j] = dict(**mixed, score=0, interpolated=True)
         previous = i
     return accepted
+
+
+def recover_pairs(folder, frames, points, results, eye, rotation, k, width):
+    """Reacquire two visible plates between validated detections.
+
+    A fast pull can blur the rims without hiding the plate faces. Search
+    the current pixels using both bounding frames as appearance references.
+    Never extrapolate into an unobserved release or a missing end of a take.
+    """
+    def image(i):
+        return cv2.imread(str(folder / f"{frames[i]['index']}.jpg"), cv2.IMREAD_COLOR)
+
+    def match(img, template, center, radius):
+        h, w = img.shape[:2]
+        x, y = np.rint(center).astype(int)
+        dx, dy = template.shape[1]//2, template.shape[0]//2
+        reach = round(1.65*radius)
+        l, t = max(0, x-reach-dx), max(0, y-reach-dy)
+        crop = img[t:min(y+reach+dy+1, h), l:min(x+reach+dx+1, w)]
+        if crop.shape[0] < template.shape[0] or crop.shape[1] < template.shape[1]:
+            return None
+        quality = cv2.matchTemplate(crop, template, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(quality)
+        return np.array([l+dx+loc[0], t+dy+loc[1]]), score
+
+    anchors = [i for i, p in enumerate(results) if p and not p.get('interpolated')]
+    for a, b in zip(anchors, anchors[1:]):
+        if not 4 < b-a <= 18 or frames[b].get('time', b/30)-frames[a].get('time', a/30) > .61:
+            continue
+        pair = [results[a], results[b]]
+        if not all('secondaryPixel' in p for p in pair):
+            continue
+        xy = np.array([[p['pixel'], p['secondaryPixel']] for p in pair])
+        if (xy[0, 0]-xy[0, 1]) @ (xy[1, 0]-xy[1, 1]) < 0:
+            continue
+        refs = [image(a), image(b)]
+        if any(img is None for img in refs) or refs[0].shape != refs[1].shape:
+            continue
+        intrinsics = k.copy()
+        intrinsics[:2] *= refs[0].shape[1]/width
+        centers = np.array([p['center'] for p in pair])
+        depth = (centers.mean(0)-eye) @ rotation[2]
+        if depth < .5:
+            continue
+        radius = intrinsics[0, 0]*.225/depth
+        if radius < 10:
+            continue
+        dx, dy = round(.50*radius), round(.86*radius)
+        templates = []
+        for img, ends in zip(refs, xy):
+            for x, y in np.rint(ends).astype(int):
+                if x < dx or y < dy:
+                    break
+                patch = img[y-dy:y+dy+1, x-dx:x+dx+1]
+                if patch.shape[:2] == (2*dy+1, 2*dx+1) and patch.std((0, 1)).max() > 10:
+                    templates.append(patch)
+        if len(templates) != 4:
+            continue
+        axis = np.array([[.8, 0., 0.], [-.8, 0., 0.]])
+        projected = _project(centers[0]+axis, eye, rotation, intrinsics)
+        if (projected[0]-projected[1]) @ (xy[0, 0]-xy[0, 1]) < 0:
+            axis = -axis
+        for i in range(a+1, b):
+            img = image(i)
+            if img is None or img.shape != refs[0].shape:
+                continue
+            u = (i-a)/(b-a)
+            expected = xy[0]*(1-u)+xy[1]*u
+            hits = [match(img, patch, expected[j%2], radius) for j, patch in enumerate(templates)]
+            if any(hit is None or hit[1] < .52 for hit in hits):
+                continue
+            coords = np.array([hit[0] for hit in hits]).reshape(2, 2, 2)
+            if np.linalg.norm(coords[0]-coords[1], axis=1).max() > .37*radius:
+                continue
+            ends = coords.mean(0)
+            if np.linalg.norm(np.diff(ends-expected, axis=0)) > .45*radius:
+                continue
+            fit = _pair_bar(*ends, axis, points[i, 10:].mean(0), eye, rotation, intrinsics)
+            if fit is None or fit[1] > .30*radius:
+                continue
+            score = min(.80, min(hit[1] for hit in hits))
+            results[i] = _observation(ends[0], fit[0], score, 'plate-template', ends[1])
+    return results

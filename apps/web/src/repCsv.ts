@@ -6,7 +6,7 @@ export type CsvSelection = { frames: Frame[]; mode: 'raw' | 'fitted' | 'image' |
 
 const sides = ['right', 'left'] as const
 const scoreJoints = ['hip', 'knee', 'ankle', 'toe', 'shoulder', 'elbow', 'wrist']
-const sources = new Set(['plate-circle', 'plate-pair', 'plate-rim'])
+const sources = new Set(['plate-circle', 'plate-pair', 'plate-rim', 'plate-template'])
 const number = (n: number | undefined) =>
   typeof n === 'number' && Number.isFinite(n) ? String(Number(n.toFixed(4))) : ''
 
