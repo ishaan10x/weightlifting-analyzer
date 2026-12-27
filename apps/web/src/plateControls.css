@@ -40,13 +40,16 @@
   display: block;
   color: #bdc5cc;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.35;
+}
+.plateDialog p {
+  margin: 7px 0;
 }
 .plateDialog section {
   display: grid;
-  gap: 8px;
-  margin-top: 14px;
-  padding-top: 12px;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid #363b40;
 }
 .plateDialog button,
@@ -90,4 +93,42 @@
 }
 .plateDialog [role='status'] {
   color: var(--accent, #c1fa60);
+}
+.plateHead,
+.swatches,
+.plateFields {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.plateFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 14px;
+}
+.plateDialog .plateFields input {
+  width: 52px;
+  min-width: 0;
+}
+.plateDialog .plateFields label {
+  font-size: 12px;
+  margin: 2px 0;
+}
+.swatches {
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.swatches i {
+  height: 100%;
+  border: 1px solid #ffffff36;
+}
+.plateDialog button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 405px) {
+  .plateFields {
+    grid-template-columns: 1fr;
+  }
 }

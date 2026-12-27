@@ -130,6 +130,12 @@ Select a joint to see its angle guide. The graphs cover the whole clip on a 0–
 - `src/recording.ts` maps exported coordinates to the viewer and looks up the closest timestamp for both source image and pose.
 - `src/main.tsx` binds the player, presets and charts to one clock.
 
+## Optional appearance estimates
+
+The local worker can use `scripts/appearance.py` to estimate head motion and body widths from the source frames. The viewer distinguishes face observations, pose estimates and interpolated head motion. The widths approximate the visible silhouette, including clothing.
+
+`scripts/plate_appearance.py` estimates visible plate colors and stack widths. Those estimates do not determine mass or plate count. Open **Plate appearance** to enter a known bar mass and plates per side. The total assumes matching stacks and excludes collars. The browser saves overrides locally for the clip.
+
 ## Verification
 
 Run `npm test` and `npm run build` from this directory. See the [browser smoke test](qa/README.md) for desktop and narrow-screen checks with mocked inputs. The [validation notes](VALIDATION.md) describe tests with the separate local worker.

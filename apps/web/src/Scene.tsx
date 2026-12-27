@@ -4,6 +4,8 @@ import { CanvasTexture, CatmullRomCurve3, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { duration, sample, type Joint, type Pose } from './motion'
 import { ReferenceRig } from './ReferenceRig'
+import type { Build, HeadTrack } from './dimensions'
+import type { PlateStack } from './Barbell'
 import { Model } from './Model'
 
 export const views = {
@@ -222,6 +224,9 @@ function Path({
 }
 
 export function Scene({
+  build,
+  head,
+  stack,
   reference,
   sampleReference,
   pose,
@@ -238,6 +243,9 @@ export function Scene({
 }: {
   pose: Pose
   layers: Layers
+  build: Build
+  head?: HeadTrack
+  stack?: PlateStack
   grid?: boolean
   reference?: Pose | null
   sampleReference: boolean
@@ -265,6 +273,7 @@ export function Scene({
       <directionalLight position={[-2, 1, 3]} intensity={0.52} />
       <Floor pose={pose} metric={grid} />
       <Model
+        {...{ build, head, stack, tracked }}
         pose={pose}
         inferredArm={inferredArm}
         evidence={evidence}

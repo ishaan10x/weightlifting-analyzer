@@ -25,6 +25,9 @@ import {
   Minimize,
   Radius,
 } from 'lucide-react'
+import { dimensions } from './dimensions'
+import { PlateControls } from './PlateControls'
+import type { PlateStack } from './Barbell'
 import { Scene, views, type CameraRequest, type View, type Layers } from './Scene'
 import {
   angle,
@@ -318,6 +321,8 @@ function Player({
   const dialog = useRef<HTMLDialogElement>(null)
   const clock = useRef(time)
   const pose = frame?.pose ?? sample(time)
+  const build = useMemo(() => dimensions(clip, sample(0)), [clip])
+  const [manualPlates, setManualPlates] = useState<PlateStack>()
   const phase = phaseAt(time)
   const rotate = useCallback(() => setCustom(true), [])
   const [custom, setCustom] = useState(false)
@@ -470,6 +475,9 @@ function Player({
             )}
             <div className="canvas">
               <Scene
+                build={build}
+                head={frame?.head}
+                stack={manualPlates ?? clip?.plates}
                 grid={grid}
                 {...{ pose, joint, request, side, barTrack }}
                 layers={{
@@ -605,6 +613,14 @@ function Player({
               )}
             </div>
             <div className="tools">
+              {clip && barTrack && (
+                <PlateControls
+                  clipName={clip.name}
+                  detected={clip.plates}
+                  onChange={setManualPlates}
+                  pause={() => setPlaying(false)}
+                />
+              )}
               <button
                 title="Estimated floor grid · 0.5 m"
                 aria-label="Floor grid"

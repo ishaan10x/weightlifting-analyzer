@@ -1,4 +1,6 @@
 import { Vector3 } from 'three'
+import type { Shape, HeadTrack } from './dimensions.ts'
+import type { PlateStack } from './Barbell'
 import type { Pose } from './motion.ts'
 
 type Point = [number, number, number]
@@ -12,6 +14,7 @@ type Plate = {
   secondaryPixel?: [number, number]
 }
 type RawFrame = {
+  head?: HeadTrack
   plate?: Plate
   occluded?: boolean[]
   observations?: [number, number][]
@@ -29,6 +32,8 @@ type Track = {
   version: number
   fps: number
   frames: RawFrame[]
+  shape?: Shape
+  plates?: PlateStack
   floorProjection?: number[][]
   model?: string
 }
@@ -54,8 +59,23 @@ function mask(value: unknown, length: number) {
   )
 }
 
+function validDirection(v: unknown, size: number) {
+  return (
+    Array.isArray(v) &&
+    v.length === size &&
+    v.every(Number.isFinite) &&
+    Math.abs(Math.hypot(...v) - 1) < 0.02
+  )
+}
+
 function validate(f: RawFrame) {
   if (
+    (f.head !== undefined &&
+      (!f.head ||
+        !validDirection(f.head.axis, 3) ||
+        !validDirection(f.head.rotation, 4) ||
+        !['face', 'pose', 'interpolated'].includes(f.head.source) ||
+        (f.head.nose !== undefined && !pixel(f.head.nose)))) ||
     (f.plate !== undefined &&
       (!f.plate ||
         !Array.isArray(f.plate.center) ||
@@ -122,6 +142,30 @@ function track(name: string, data: Track, base: string) {
   data.frames.forEach(validate)
   if (data.frames.some((f) => !!f.imageFit !== !!data.frames[0].imageFit))
     throw Error('Incomplete image fit')
+  const stack = data.plates
+  if (
+    stack !== undefined &&
+    (!stack ||
+      !Array.isArray(stack.colors) ||
+      !Array.isArray(stack.widths) ||
+      stack.colors.length < 1 ||
+      stack.colors.length > 16 ||
+      stack.colors.length !== stack.widths.length ||
+      !stack.colors.every((c) => typeof c === 'string' && /^#[a-f0-9]{6}$/i.test(c)) ||
+      !stack.widths.every((w) => Number.isFinite(w) && w > 0 && w <= 0.4) ||
+      !Number.isFinite(stack.score) ||
+      stack.score < 0 ||
+      stack.score > 1)
+  )
+    throw Error('Invalid plate appearance')
+  if (
+    data.shape !== undefined &&
+    (!data.shape ||
+      typeof data.shape !== 'object' ||
+      Array.isArray(data.shape) ||
+      !Object.values(data.shape).every((v) => Number.isFinite(v) && v > 0 && v < 5))
+  )
+    throw Error('Invalid silhouette')
   const matrix = data.floorProjection
   if (
     matrix !== undefined &&
@@ -154,6 +198,7 @@ function track(name: string, data: Track, base: string) {
       : undefined,
     unifiedSwaps: f.unifiedSwaps,
     unifiedOccluded: f.unifiedOccluded,
+    head: f.head,
     observations: f.observations,
     occluded: f.occluded,
     inferredArm: undefined as number | undefined,
@@ -191,6 +236,8 @@ function track(name: string, data: Track, base: string) {
   )
   return {
     name,
+    shape: data.shape,
+    plates: stack && { colors: stack.colors, widths: stack.widths, score: stack.score },
     floorProjection: matrix,
     model: data.model ?? 'MediaPipe',
     frames,

@@ -71,6 +71,16 @@ export function drawSource(
   if (showJoints && frame.observations) {
     // Draw right and left chains separately, preserving the detector order on disk.
     const observations = frame.observations
+    if (frame.head?.nose) {
+      const [u, v] = frame.head.nose
+      ctx.beginPath()
+      ctx.arc(u * w, v * h, 4.5, 0, Math.PI * 2)
+      ctx.fillStyle = frame.head.source === 'face' ? '#c1fa60' : '#78dbfb'
+      ctx.fill()
+      ctx.strokeStyle = '#152431'
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+    }
     const points = [0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9, 11].map((i) => {
       const [u, v] = observations[i]
       return [u * w, v * h] as const

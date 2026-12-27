@@ -88,6 +88,17 @@ export function Evidence({
             </span>
           </label>
         )}
+        <p>
+          Head ·{' '}
+          {frame.head?.source === 'face'
+            ? 'Face landmarks'
+            : frame.head?.source === 'pose'
+              ? 'Body landmarks'
+              : frame.head
+                ? 'Interpolated'
+                : 'Estimated from torso'}
+          . Head direction is approximate.
+        </p>
         <table>
           <thead>
             <tr>

@@ -1,13 +1,10 @@
+import { Barbell, type PlateStack } from './Barbell'
+import { Trunk } from './Trunk'
+import { Head } from './Head'
+import { dimensions, type Build, type HeadTrack } from './dimensions'
 import { gripUnresolved } from './recording'
 import { useMemo } from 'react'
-import {
-  CanvasTexture,
-  LatheGeometry,
-  Quaternion,
-  SRGBColorSpace,
-  Vector2,
-  Vector3 as V,
-} from 'three'
+import { LatheGeometry, Quaternion, Vector2, Vector3 as V } from 'three'
 import { jointPoints, sides, type Joint, type Pose } from './motion'
 
 const amber = '#ffba64'
@@ -20,8 +17,6 @@ const profiles = {
   shin: [0.66, 0.84, 0.99, 1, 0.94, 0.79, 0.63, 0.54, 0.51, 0.49, 0.47],
   arm: [0.72, 0.97, 1, 0.9, 0.86, 0.89, 0.91, 0.84, 0.7, 0.61, 0.54],
   forearm: [0.6, 0.93, 1, 0.95, 0.87, 0.75, 0.64, 0.6, 0.54, 0.54, 0.5],
-  torso: [0.77, 0.71, 0.68, 0.72, 0.82, 0.93, 0.99, 1, 0.99, 0.94, 0.68],
-  head: [0.58, 0.75, 0.84, 0.89, 0.96, 1, 1, 0.96, 0.85, 0.62, 0.18],
   bone: [0.9, 0.8, 0.58, 0.48, 0.42, 0.42, 0.42, 0.48, 0.58, 0.8, 0.9],
 }
 
@@ -96,83 +91,6 @@ function Ball({
   )
 }
 
-function Disc({
-  x,
-  r,
-  w,
-  color,
-  metal = 0.14,
-}: {
-  x: number
-  r: number
-  w: number
-  color: string
-  metal?: number
-}) {
-  return (
-    <mesh position-x={x} rotation-z={Math.PI / 2}>
-      <cylinderGeometry args={[r, r, w, 64]} />
-      <meshStandardMaterial color={color} metalness={metal} roughness={0.47} />
-    </mesh>
-  )
-}
-
-function plateTexture() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 512
-  const ctx = c.getContext('2d')!
-  ctx.translate(256, 256)
-  ctx.textAlign = 'center'
-  ctx.fillStyle = '#e2e5e9'
-  for (let i = 0; i < 2; i++) {
-    ctx.font = '900 43px Arial'
-    ctx.save()
-    ctx.rotate(-0.93)
-    for (const char of 'LIFTLAB') {
-      ctx.fillText(char, 0, -153)
-      ctx.rotate(0.31)
-    }
-    ctx.restore()
-    ctx.font = 'bold 40px Arial'
-    ctx.fillText('20', 174, 14)
-    ctx.rotate(Math.PI)
-  }
-  const tex = new CanvasTexture(c)
-  tex.colorSpace = SRGBColorSpace
-  return tex
-}
-
-function Barbell({ center }: { center: V }) {
-  const label = useMemo(plateTexture, [])
-  return (
-    <group position={center}>
-      <Disc x={0} r={0.016} w={2.2} color="#b4bdca" metal={0.48} />
-      {sides.map((s) => (
-        <group key={s} rotation-y={s === 1 ? 0 : Math.PI}>
-          <Disc x={0.895} r={0.026} w={0.41} color="#d0d8de" metal={0.5} />
-          <Disc x={0.72} r={0.044} w={0.042} color="#919ba5" />
-          <Disc x={0.79} r={0.225} w={0.095} color="#262c32" />
-          <Disc x={0.838} r={0.208} w={0.004} color="#191e23" />
-          <Disc x={0.842} r={0.203} w={0.005} color="#32373c" />
-          <Disc x={0.846} r={0.1} w={0.003} color="#21252a" />
-          <Disc x={0.852} r={0.066} w={0.022} color="#89969d" metal={0.42} />
-          <Disc x={0.884} r={0.046} w={0.045} color="#242930" />
-          <Disc x={1.101} r={0.019} w={0.004} color={lime} />
-          {[0.752, 0.824, 0.846].map((x) => (
-            <Disc key={x} x={x} r={x === 0.846 ? 0.192 : 0.2256} w={0.004} color={lime} />
-          ))}
-          <Disc x={0.849} r={0.187} w={0.004} color="#262b30" />
-          <Disc x={0.852} r={0.11} w={0.004} color="#14171c" />
-          <mesh rotation-y={Math.PI / 2} position-x={0.856}>
-            <planeGeometry args={[0.44, 0.44]} />
-            <meshBasicMaterial map={label} transparent depthWrite={false} />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  )
-}
-
 function AngleGuide({ pose, joint, side }: { pose: Pose; joint: Joint; side: number }) {
   const [a, b, c] = jointPoints(pose, joint, side)
   const u = a.clone().sub(b).normalize(),
@@ -229,6 +147,10 @@ function Grip({
 
 export function Model({
   pose,
+  build,
+  head,
+  stack,
+  tracked,
   barbell,
   inferredArm,
   evidence,
@@ -237,6 +159,10 @@ export function Model({
   side,
 }: {
   pose: Pose
+  build?: Build
+  head?: HeadTrack
+  stack?: PlateStack
+  tracked?: boolean
   barbell: boolean
   inferredArm?: number
   evidence?: number[] | null
@@ -248,70 +174,80 @@ export function Model({
   const strength = (side: number, joint: number) =>
     evidence === null ? 0 : (evidence?.[2 * joint + side] ?? 1)
   const opacity = (side: number, joint: number) => (strength(side, joint) < 0.5 ? 0.38 : 1)
-  const neck = chest
-    .clone()
-    .add(new V(0, 0.106 * Math.cos(tilt * 0.55), 0.106 * Math.sin(tilt * 0.55)))
-  const skull = neck.clone().add(new V(0, 0.222, 0.024))
+  const size = build ?? dimensions(undefined, pose)
+  const { stature, upper, forearm, thigh, shin, headHeight } = size
+  const headDirection = head
+    ? new V(...head.axis).normalize()
+    : chest.clone().sub(center).normalize().lerp(axis, 0.32).normalize()
+  const pivot = chest.clone().addScaledVector(headDirection, headHeight * 0.94)
+  const neck = chest.clone().lerp(pivot, 0.66)
+  const scale = stature
   return (
     <group>
-      {!bones && (
-        <Ball
-          at={chest.clone().lerp(center, 0.084)}
-          r={0.177}
-          scale={[1, 0.46, 0.62]}
-          color={ivory}
-        />
+      {bones ? (
+        <>
+          <Link a={center} b={chest} r={0.026 * scale} shape="bone" trim={0} />
+          <Link
+            a={limbs[0].shoulder}
+            b={limbs[1].shoulder}
+            r={0.022 * scale}
+            shape="bone"
+            trim={0}
+          />
+          <Link a={limbs[0].hip} b={limbs[1].hip} r={0.024 * scale} shape="bone" trim={0} />
+        </>
+      ) : (
+        <Trunk pose={pose} {...size} />
       )}
       <Link
-        a={center}
-        b={chest}
-        r={bones ? 0.027 : 0.201}
-        depth={bones ? 1 : 0.64}
-        shape={bones ? 'bone' : 'torso'}
-        trim={0.04}
-      />
-      <Link
-        a={limbs[0].shoulder}
-        b={limbs[1].shoulder}
-        r={bones ? 0.028 : 0.071}
-        shape="bone"
+        a={chest}
+        b={neck}
+        r={bones ? 0.023 * scale : headHeight * 0.295}
         trim={0}
+        shape={bones ? 'bone' : 'arm'}
       />
-      <Link a={limbs[0].hip} b={limbs[1].hip} r={bones ? 0.03 : 0.085} shape="bone" trim={0} />
-      {!bones && <Ball at={center} r={0.16} scale={[1, 0.62, 0.78]} />}
-      <Link a={chest} b={neck} r={bones ? 0.028 : 0.068} shape="bone" trim={0} />
-      <Ball at={neck} r={bones ? 0.029 : 0.048} />
-      <Link a={neck} b={skull} shape="head" r={0.091} depth={1.16} trim={0} />
+      <Ball at={neck} r={bones ? 0.026 * scale : headHeight * 0.22} color={bones ? dark : ivory} />
+      <Head
+        at={pivot}
+        track={head}
+        size={headHeight}
+        fallback={tilt * 0.36}
+        dim={!!tracked && !head}
+      />
       {limbs.map(({ ankle, knee, hip, shoulder, elbow, wrist, toe }, i) => (
         <group key={i}>
           <Link
             a={hip}
             b={knee}
-            r={bones ? 0.03 : 0.093}
+            r={bones ? 0.03 * scale : thigh}
             shape={bones ? 'bone' : 'thigh'}
+            trim={bones ? 0.06 : 0.018}
             opacity={Math.min(opacity(i, 0), opacity(i, 1))}
           />
           <Link
             a={knee}
             b={ankle}
-            r={bones ? 0.026 : 0.072}
+            r={bones ? 0.026 * scale : shin}
             shape={bones ? 'bone' : 'shin'}
+            trim={bones ? 0.06 : 0.018}
             opacity={Math.min(opacity(i, 1), opacity(i, 2))}
           />
           <Link
             color={inferredArm === i ? amber : ivory}
             a={shoulder}
             b={elbow}
-            r={bones ? 0.025 : 0.061}
+            r={bones ? 0.025 * scale : upper}
             shape={bones ? 'bone' : 'arm'}
+            trim={bones ? 0.06 : 0.018}
             opacity={Math.min(opacity(i, 4), opacity(i, 5))}
           />
           <Link
             color={inferredArm === i ? amber : ivory}
             a={elbow}
             b={wrist}
-            r={bones ? 0.022 : 0.052}
+            r={bones ? 0.022 * scale : forearm}
             shape={bones ? 'bone' : 'forearm'}
+            trim={bones ? 0.06 : 0.018}
             opacity={Math.min(opacity(i, 5), opacity(i, 6))}
           />
           {barbell && <Grip opacity={opacity(i, 6)} {...{ wrist, bar, bones }} />}
@@ -319,7 +255,18 @@ export function Model({
             <Ball
               key={j}
               at={at}
-              r={bones ? 0.032 : [0.078, 0.055, 0.04, 0.068, 0.04, 0.048][j]}
+              r={
+                bones
+                  ? 0.032 * scale
+                  : [
+                      thigh * 0.84,
+                      thigh * 0.64,
+                      shin * 0.62,
+                      upper * 1.08,
+                      forearm * 0.79,
+                      forearm * 0.65,
+                    ][j]
+              }
               opacity={opacity(i, j >= 3 ? j + 1 : j)}
               color={
                 (inferredArm === i && j >= 4) ||
@@ -328,13 +275,12 @@ export function Model({
                   ? amber
                   : bones
                     ? lime
-                    : j === 5
-                      ? ivory
-                      : dark
+                    : ivory
               }
             />
           ))}
           <group
+            scale={scale}
             position={toe.clone().lerp(ankle, 0.55)}
             rotation={[Math.max(0, (ankle.y - toe.y - 0.049) * 5), sides[i] * 0.37, 0]}
           >
@@ -355,7 +301,7 @@ export function Model({
           </group>
         </group>
       ))}
-      {barbell && <Barbell center={bar} />}
+      {barbell && <Barbell center={bar} stack={stack} />}
       {selected && <AngleGuide pose={pose} joint={selected} side={side} />}
     </group>
   )

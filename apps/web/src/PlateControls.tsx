@@ -1,201 +1,180 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Layers3, X } from 'lucide-react'
 import type { PlateStack } from './Barbell'
 import './plateControls.css'
-
-const plates = [
-  { key: 'red', kg: 25, width: 0.089 },
-  { key: 'blue', kg: 20, width: 0.076 },
-  { key: 'yellow', kg: 15, width: 0.062 },
-  { key: 'green', kg: 10, width: 0.052 },
-  { key: 'white', kg: 5, width: 0.032 },
-  { key: 'red', kg: 2.5, width: 0.019 },
-  { key: 'blue', kg: 1.25, width: 0.014 },
-] as const
-const colors: Record<string, string> = {
-  red: '#c92b32',
-  blue: '#1764b7',
-  yellow: '#e5bd24',
-  green: '#18824a',
-  white: '#e8e9e7',
+const red = '#cc3038',
+  blue = '#205fbf',
+  yellow = '#e9ba27',
+  green = '#22835c',
+  white = '#e0e1df'
+const options: [number, string, number, number][] = [
+  [25, red, 0.089, 0.225],
+  [20, blue, 0.076, 0.225],
+  [15, yellow, 0.062, 0.225],
+  [10, green, 0.052, 0.225],
+  [5, white, 0.032, 0.115],
+  [2.5, red, 0.019, 0.105],
+  [2, blue, 0.017, 0.095],
+  [1.5, yellow, 0.015, 0.087],
+  [1, green, 0.013, 0.08],
+  [0.5, white, 0.012, 0.068],
+]
+type Load = { bar: 15 | 20; counts: number[] }
+const blank = (): Load => ({ bar: 20, counts: options.map(() => 0) })
+function stack(load: Load) {
+  const discs = options.flatMap((p, i) => Array.from({ length: load.counts[i] }, () => p))
+  return {
+    colors: discs.map((p) => p[1]),
+    widths: discs.map((p) => p[2]),
+    radii: discs.map((p) => p[3]),
+    barKg: load.bar,
+    score: 1,
+  }
 }
-type Saved = { stack: PlateStack; barKg: 15 | 20 }
-const keyFor = (name: string) => 'liftlab:plate-stack:v1:' + name
-
-function valid(value: unknown): value is Saved {
-  const x = value as Saved
+function fits(load: Load) {
   return (
-    !!x &&
-    !!x.stack &&
-    Array.isArray(x.stack.colors) &&
-    Array.isArray(x.stack.widths) &&
-    x.stack.colors.length === x.stack.widths.length &&
-    x.stack.colors.length <= 8 &&
-    x.stack.colors.every((c) => c in colors) &&
-    x.stack.widths.every((w) => Number.isFinite(w) && w > 0 && w <= 0.12) &&
-    Number.isFinite(x.stack.score) &&
-    (x.barKg === 15 || x.barKg === 20)
+    (load.bar === 15 || load.bar === 20) &&
+    Array.isArray(load.counts) &&
+    load.counts.length === options.length &&
+    load.counts.every((n) => Number.isInteger(n) && n >= 0 && n <= 8) &&
+    stack(load).widths.reduce((a, b) => a + b, 0) <= (load.bar === 15 ? 0.319 : 0.414)
   )
 }
-
+const total = (load: Load) =>
+  load.bar + 2 * options.reduce((a, p, i) => a + p[0] * load.counts[i], 0)
 export function PlateControls({
   clipName,
   detected,
   onChange,
+  pause,
 }: {
   clipName: string
   detected?: PlateStack
-  onChange: (stack: PlateStack | undefined) => void
+  onChange: (stack?: PlateStack) => void
+  pause: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [counts, setCounts] = useState<number[]>(plates.map(() => 0))
-  const [barKg, setBarKg] = useState<15 | 20>(20)
-  const [message, setMessage] = useState('')
-  const [saved, setSaved] = useState<Saved | null>(null)
-  const [storage, setStorage] = useState(true)
+  const key = 'liftlab:sleeves:v2:' + clipName
+  const [saved, save] = useState<Load>()
+  const [draft, set] = useState<Load>(blank)
+  const [warning, warn] = useState('')
   useEffect(() => {
+    let load: Load | undefined
     try {
-      const raw = localStorage.getItem(keyFor(clipName))
-      const value = raw ? JSON.parse(raw) : null
-      setSaved(valid(value) ? value : null)
-      setStorage(true)
-    } catch {
-      setSaved(null)
-      setStorage(false)
-    }
-  }, [clipName])
-  function manual(): Saved {
-    const selected = plates.flatMap((p, i) =>
-      Array.from({ length: Math.min(8, counts[i]) }, () => p),
-    )
-    return {
-      stack: {
-        colors: selected.map((p) => p.key),
-        widths: selected.map((p) => p.width),
-        score: 1,
-        barKg,
-      },
-      barKg,
-    }
-  }
-  function save(value: Saved) {
+      const data = JSON.parse(localStorage.getItem(key) ?? 'null')
+      if (data && fits(data)) load = data
+    } catch {}
+    save(load)
+    onChange(load ? stack(load) : undefined)
+  }, [key, onChange])
+  function apply(load?: Load) {
+    if (load && !fits(load)) return
+    save(load)
+    onChange(load ? stack(load) : undefined)
     try {
-      localStorage.setItem(keyFor(clipName), JSON.stringify(value))
-      setSaved(value)
-      setMessage('Appearance saved in this browser for this clip.')
+      if (load) localStorage.setItem(key, JSON.stringify(load))
+      else localStorage.removeItem(key)
     } catch {
-      setStorage(false)
-      setMessage('Browser storage is unavailable.')
+      warn('Updated for this session. Browser storage is unavailable.')
+      return
     }
+    dialog.current?.close()
   }
   return (
     <>
       <button
         className="plateControlButton"
-        title="Plate appearance"
+        title={saved ? total(saved) + ' kg · Edit plates' : 'Plate appearance'}
         aria-label="Plate appearance"
+        aria-pressed={!!saved}
         onClick={() => {
-          setMessage('')
+          pause()
+          set(saved ?? blank())
+          warn('')
           dialog.current?.showModal()
         }}
       >
         <Layers3 />
       </button>
-      <dialog className="plateDialog" aria-label="Plate appearance" ref={dialog}>
-        <header>
-          <h2>Plate appearance</h2>
-          <button aria-label="Close plate appearance" onClick={() => dialog.current?.close()}>
-            <X />
-          </button>
-        </header>
-        <p>Set the 3D appearance only. This does not change detected weights.</p>
-        <section>
-          <h3>Automatic appearance</h3>
-          <button
-            disabled={!detected}
-            onClick={() => {
-              onChange(detected)
-              setMessage(detected ? 'Detected appearance applied.' : '')
-            }}
-          >
-            Use detected appearance
-          </button>
-          <button
-            onClick={() => {
-              onChange(undefined)
-              setMessage('Automatic appearance restored.')
-            }}
-          >
-            Reset to automatic
-          </button>
-          {!detected && <small>No detected plate appearance is available for this clip.</small>}
-        </section>
-        <section>
-          <h3>Known plates per sleeve</h3>
-          <p>
-            Choose exact IWF colors. The same stack is shown on both sides, ordered smallest to
-            largest.
-          </p>
-          {plates.map((plate, i) => (
-            <label className="plateCount" key={i}>
-              <span>
-                <i style={{ background: colors[plate.key] }} />
-                {plate.kg} kg
-              </span>
-              <input
-                aria-label={plate.kg + ' kg plates'}
-                type="number"
-                min="0"
-                max="8"
-                step="1"
-                value={counts[i]}
-                onChange={(e) =>
-                  setCounts((previous) =>
-                    previous.map((n, j) =>
-                      j === i ? Math.max(0, Math.min(8, Number(e.target.value))) : n,
-                    ),
-                  )
-                }
-              />
-            </label>
-          ))}
-          <label>
-            Bar weight
-            <select value={barKg} onChange={(e) => setBarKg(Number(e.target.value) as 15 | 20)}>
-              <option value="20">20 kg</option>
-              <option value="15">15 kg</option>
-            </select>
-          </label>
-          <button
-            onClick={() => {
-              const value = manual()
-              onChange(value.stack)
-              save(value)
-            }}
-          >
-            Apply and save appearance
-          </button>
-        </section>
-        <section>
-          <h3>Saved appearance</h3>
-          {saved ? (
-            <button
-              onClick={() => {
-                onChange(saved.stack)
-                setBarKg(saved.barKg)
-                setMessage('Saved appearance loaded.')
-              }}
-            >
-              Load saved appearance
+      {createPortal(
+        <dialog className="plateDialog" aria-label="Plate appearance" ref={dialog}>
+          <div className="plateHead">
+            <h2>Plate appearance</h2>
+            <button aria-label="Close plate appearance" onClick={() => dialog.current?.close()}>
+              <X />
             </button>
-          ) : (
-            <small>No saved appearance for this clip yet.</small>
-          )}
-        </section>
-        {(!storage || message) && (
-          <p role="status">{message || 'Browser storage is unavailable.'}</p>
-        )}
-      </dialog>
+          </div>
+          <section>
+            <h3>From video</h3>
+            {detected ? (
+              <>
+                <div className="swatches">
+                  {detected.colors.map((c, i) => (
+                    <i key={i} style={{ background: c, flex: detected.widths[i] * 100 }} />
+                  ))}
+                </div>
+                <p>
+                  Estimated color bands per sleeve. Plates can overlap, so the weight is unknown.
+                </p>
+              </>
+            ) : (
+              <p>Using a neutral plate. The video does not show enough detail.</p>
+            )}
+            <button onClick={() => apply()}>Use automatic appearance</button>
+          </section>
+          <section>
+            <h3>Enter known weights</h3>
+            <p>Set counts for one side. Both sleeves will match.</p>
+            <div className="plateFields">
+              {options.map(([kg, color], i) => (
+                <label className="plateCount" key={kg}>
+                  <span>
+                    <i style={{ background: color }} />
+                    {kg} kg
+                  </span>
+                  <input
+                    aria-label={kg + ' kg plates'}
+                    type="number"
+                    min="0"
+                    max="8"
+                    step="1"
+                    value={draft.counts[i]}
+                    onChange={(e) => {
+                      const count = Math.max(
+                        0,
+                        Math.min(8, Math.trunc(Number(e.target.value) || 0)),
+                      )
+                      set({ ...draft, counts: draft.counts.map((n, j) => (i === j ? count : n)) })
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="plateCount">
+              Bar weight
+              <select
+                aria-label="Bar weight"
+                value={draft.bar}
+                onChange={(e) => set({ ...draft, bar: +e.target.value as 15 | 20 })}
+              >
+                <option value="20">20 kg</option>
+                <option value="15">15 kg</option>
+              </select>
+            </label>
+            <p role="status">
+              {warning ||
+                (!fits(draft)
+                  ? 'Too many plates for this sleeve.'
+                  : total(draft) + ' kg total, excluding collars.')}
+            </p>
+            <button disabled={!fits(draft)} onClick={() => apply(draft)}>
+              Apply and save for this clip
+            </button>
+          </section>
+        </dialog>,
+        document.body,
+      )}
     </>
   )
 }
